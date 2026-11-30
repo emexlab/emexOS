@@ -17,11 +17,11 @@ DISK := $(EBOOT_BUILD)/disk.img
 NVRAM := $(FIRMWARE).nvram
 NVRAM_TOOL := Build/nvram
 
-KERNEL_CFLAGS  := --target=emex64-unknown-elf -ffreestanding -fno-builtin -fno-stack-protector -O2 -Wall -fno-jump-tables -Ikernel -I$(EBOOT)/include -I$(EBOOT_BUILD)/include -IEmexToolchain/EmexToolchain/include/public -fPIC -fvisibility=hidden -fno-plt
-KERNEL_LDFLAGS := -shared -Bsymbolic -z max-page-size=0x1000 -e _start -T kernel/kernelcache.lds
+KERNEL_CFLAGS  := --target=emex64-unknown-elf -ffreestanding -fno-builtin -fno-stack-protector -O2 -Wall -fno-jump-tables -Isnu -I$(EBOOT)/include -I$(EBOOT_BUILD)/include -IEmexToolchain/EmexToolchain/include/public -fPIC -fvisibility=hidden
+KERNEL_LDFLAGS := -shared -Bsymbolic -z max-page-size=0x1000 -e _start -T snu/kernelcache.lds
 
-KERNELCACHE_SOURCES := kernel/main.c kernel/icm.c kernel/arch/emex64/mm/pmm.c kernel/arch/emex64/mm/pmap.c kernel/arch/emex64/mm/kmalloc.c kernel/arch/emex64/time.c
-KERNELCACHE_OBJECTS := $(patsubst kernel/%.c,Build/kernelcache/%.o,$(KERNELCACHE_SOURCES))
+KERNELCACHE_SOURCES := snu/main.c snu/icm.c snu/arch/emex64/mm/pmm.c snu/arch/emex64/mm/pmap.c snu/arch/emex64/mm/kmalloc.c snu/arch/emex64/time.c
+KERNELCACHE_OBJECTS := $(patsubst snu/%.c,Build/snu/%.o,$(KERNELCACHE_SOURCES))
 KERNELCACHE := Build/kernelcache.img4
 
 .PHONY: all eboot eboot-tools verbose quiet run run-verbose clean clean-all
@@ -35,14 +35,14 @@ eboot-tools: $(EMEX64_LLVM)/clang
 	$(MAKE) -C $(EBOOT) Build/tools/img4 Build/ecid IMG4_KEYS="$(IMG4_KEYS)"
 	$(MAKE) -C $(EBOOT) "$(IMG4_KEYS)/signing.key" IMG4_KEYS="$(IMG4_KEYS)"
 
-Build/kernelcache/%.o: kernel/%.c | $(EMEX64_LLVM)/clang
+Build/snu/%.o: snu/%.c | $(EMEX64_LLVM)/clang
 	@mkdir -p $(dir $@)
 	$(CC) $(KERNEL_CFLAGS) -c $< -o $@
 
-Build/kernelcache.elf: $(KERNELCACHE_OBJECTS) kernel/kernelcache.lds
+Build/snu.elf: $(KERNELCACHE_OBJECTS) snu/kernelcache.lds
 	$(LD) $(KERNEL_LDFLAGS) -o $@ $(KERNELCACHE_OBJECTS)
 
-$(KERNELCACHE): Build/kernelcache.elf eboot-tools
+$(KERNELCACHE): Build/snu.elf eboot-tools
 	$(IMG4) --ecid $$(cat $(ECID)) --kbag prod:00112233445566778899aabbccddeeff:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef sign "$(IMG4_KEYS)" krnl "SNU 1.0.0" $< $@
 
 eboot: $(KERNELCACHE)
