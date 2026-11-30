@@ -1,0 +1,6 @@
+[submodule "eBoot"]
+	path = eBoot
+	url = https://github.com/emexlab/eBoot
+[submodule "EmexToolchain"]
+	path = EmexToolchain
+	url = https://github.com/emexlab/emex64
