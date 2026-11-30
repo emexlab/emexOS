@@ -81,9 +81,9 @@ run-verbose: all $(NVRAM_TOOL)
 	$(EMEX64VM) -f $(FIRMWARE) --ecid $$(cat $(ECID)) --sata $(DISK) --display on --display:resolution 800 600 -m:mb 124
 
 clean:
-	$(MAKE) -C $(EBOOT) clean
-	$(MAKE) -C EmexToolchain clean
+	rm -rf $(EBOOT_BUILD)
 	rm -rf Build
+	@if [ -d "$(EBOOT_BUILD)" ]; then cmake --build $(EBOOT_BUILD) --target clean; fi
 
 clean-all: clean
 	rm -rf EmexToolchain/llvm/build
