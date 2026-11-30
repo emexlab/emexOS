@@ -24,6 +24,9 @@ KERNELCACHE_SOURCES := snu/main.c snu/icm.c snu/arch/emex64/mm/pmm.c snu/arch/em
 KERNELCACHE_OBJECTS := $(patsubst snu/%.c,Build/snu/%.o,$(KERNELCACHE_SOURCES))
 KERNELCACHE := Build/kernelcache.img4
 
+EBOOT_BUILD := $(EBOOT)/Build
+BUILD_STYLE ?= DEVELOPMENT
+
 .PHONY: all eboot eboot-tools verbose quiet run run-verbose clean clean-all
 
 all: $(EMEX64VM) eboot
@@ -31,9 +34,11 @@ all: $(EMEX64VM) eboot
 Build:
 	mkdir -p $@
 
-eboot-tools: $(EMEX64_LLVM)/clang
-	$(MAKE) -C $(EBOOT) Build/tools/img4 Build/ecid IMG4_KEYS="$(IMG4_KEYS)"
-	$(MAKE) -C $(EBOOT) "$(IMG4_KEYS)/signing.key" IMG4_KEYS="$(IMG4_KEYS)"
+eboot-tools:
+	cmake -S $(EBOOT) -B $(EBOOT_BUILD) -G Ninja \
+		-DBUILD_STYLE="$(BUILD_STYLE)" \
+		-DIMG4_KEYS="$(abspath $(IMG4_KEYS))"
+	cmake --build $(EBOOT_BUILD) --target host_tools ecid
 
 Build/snu/%.o: snu/%.c | $(EMEX64_LLVM)/clang
 	@mkdir -p $(dir $@)
@@ -46,7 +51,11 @@ $(KERNELCACHE): Build/snu.elf eboot-tools
 	$(IMG4) --ecid $$(cat $(ECID)) --kbag prod:00112233445566778899aabbccddeeff:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef sign "$(IMG4_KEYS)" krnl "SNU 1.0.0" $< $@
 
 eboot: $(KERNELCACHE)
-	$(MAKE) -C $(EBOOT) IMG4_KEYS="$(IMG4_KEYS)" EXTRA_DISK_FILES="$(abspath $(KERNELCACHE))"
+	cmake -S $(EBOOT) -B $(EBOOT_BUILD) -G Ninja \
+		-DBUILD_STYLE="$(BUILD_STYLE)" \
+		-DIMG4_KEYS="$(abspath $(IMG4_KEYS))" \
+		-DEXTRA_DISK_FILES="$(abspath $(KERNELCACHE))"
+	cmake --build $(EBOOT_BUILD)
 
 $(NVRAM_TOOL): tools/nvram/main.c $(EBOOT)/src/nvram.c | Build
 	cc -O2 -Wall -I$(EBOOT)/include -o $@ tools/nvram/main.c $(EBOOT)/src/nvram.c
