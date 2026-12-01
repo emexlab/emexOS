@@ -20,7 +20,7 @@ DISK := $(EBOOT_BUILD)/disk.img
 NVRAM := $(FIRMWARE).nvram
 NVRAM_TOOL := Build/nvram
 
-KERNEL_CFLAGS := --target=emex64-unknown-elf -ffreestanding -fno-builtin -fno-stack-protector -O2 -Wall -fno-jump-tables -Isnu -I$(EBOOT)/include -I$(EBOOT_BUILD)/include -I$(EMEX_TOOLCHAIN)/EmexToolchain/include/public -fPIC -fvisibility=hidden
+KERNEL_CFLAGS := --target=emex64-unknown-elf -ffreestanding -fno-builtin -fno-stack-protector -O2 -Wall -fno-jump-tables -Isnu -I$(EBOOT)/include -I$(EBOOT_BUILD)/include -I$(EMEXTOOLCHAIN)/EmexToolchain/include/public -fPIC -fvisibility=hidden
 KERNEL_LDFLAGS := -shared -Bsymbolic -z max-page-size=0x1000 -e _start -T snu/kernelcache.lds
 
 KERNELCACHE_SOURCES := snu/main.c snu/icm.c snu/arch/emex64/mm/pmm.c snu/arch/emex64/mm/pmap.c snu/arch/emex64/mm/kmalloc.c snu/arch/emex64/time.c
