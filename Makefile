@@ -58,7 +58,8 @@ eboot: $(KERNELCACHE)
 		-DCMAKE_COLOR_DIAGNOSTICS=ON \
 		-DBUILD_STYLE="$(BUILD_STYLE)" \
 		-DIMG4_KEYS="$(abspath $(IMG4_KEYS))" \
-		-DEXTRA_DISK_FILES="$(abspath $(KERNELCACHE))"
+		-DEXTRA_DISK_FILES="$(abspath $(KERNELCACHE))" \
+		-DLOGO_PNG="$(abspath catgirl.png)"
 	cmake --build $(EBOOT_BUILD)
 
 $(NVRAM_TOOL): tools/nvram/main.c $(EBOOT)/src/nvram.c | Build
