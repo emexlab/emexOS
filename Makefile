@@ -1,7 +1,10 @@
 # emexOS Makefile lol
 PROJECT_ROOT := $(CURDIR)
-EMEX64_LLVM  := $(PROJECT_ROOT)/EmexToolchain/llvm/install/bin
-EMEX64VM     := EmexToolchain/build/bin/emex64vm
+
+EMEXTOOLCHAIN := EmexToolchain
+EMEXTOOLCHAIN_BUILD := $(EMEXTOOLCHAIN)/build
+EMEX64_LLVM := $(PROJECT_ROOT)/$(EMEXTOOLCHAIN)/llvm/install/bin
+EMEX64VM := $(EMEXTOOLCHAIN_BUILD)/bin/emex64vm
 
 CC := $(EMEX64_LLVM)/clang
 LD := $(EMEX64_LLVM)/ld.lld
@@ -17,14 +20,13 @@ DISK := $(EBOOT_BUILD)/disk.img
 NVRAM := $(FIRMWARE).nvram
 NVRAM_TOOL := Build/nvram
 
-KERNEL_CFLAGS  := --target=emex64-unknown-elf -ffreestanding -fno-builtin -fno-stack-protector -O2 -Wall -fno-jump-tables -Isnu -I$(EBOOT)/include -I$(EBOOT_BUILD)/include -IEmexToolchain/EmexToolchain/include/public -fPIC -fvisibility=hidden
+KERNEL_CFLAGS := --target=emex64-unknown-elf -ffreestanding -fno-builtin -fno-stack-protector -O2 -Wall -fno-jump-tables -Isnu -I$(EBOOT)/include -I$(EBOOT_BUILD)/include -I$(EMEX_TOOLCHAIN)/EmexToolchain/include/public -fPIC -fvisibility=hidden
 KERNEL_LDFLAGS := -shared -Bsymbolic -z max-page-size=0x1000 -e _start -T snu/kernelcache.lds
 
 KERNELCACHE_SOURCES := snu/main.c snu/icm.c snu/arch/emex64/mm/pmm.c snu/arch/emex64/mm/pmap.c snu/arch/emex64/mm/kmalloc.c snu/arch/emex64/time.c
 KERNELCACHE_OBJECTS := $(patsubst snu/%.c,Build/snu/%.o,$(KERNELCACHE_SOURCES))
 KERNELCACHE := Build/kernelcache.img4
 
-EBOOT_BUILD := $(EBOOT)/Build
 BUILD_STYLE ?= DEVELOPMENT
 
 .PHONY: all eboot eboot-tools verbose quiet run run-verbose clean clean-all
@@ -35,7 +37,8 @@ Build:
 	mkdir -p $@
 
 eboot-tools:
-	cmake -S $(EBOOT) -B $(EBOOT_BUILD) -G Ninja \
+	CLICOLOR_FORCE=1 cmake -S $(EBOOT) -B $(EBOOT_BUILD) -G Ninja \
+		-DCMAKE_COLOR_DIAGNOSTICS=ON \
 		-DBUILD_STYLE="$(BUILD_STYLE)" \
 		-DIMG4_KEYS="$(abspath $(IMG4_KEYS))"
 	cmake --build $(EBOOT_BUILD) --target host_tools ecid
@@ -51,7 +54,8 @@ $(KERNELCACHE): Build/snu.elf eboot-tools
 	$(IMG4) --ecid $$(cat $(ECID)) --kbag prod:00112233445566778899aabbccddeeff:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef sign "$(IMG4_KEYS)" krnl "SNU 1.0.0" $< $@
 
 eboot: $(KERNELCACHE)
-	cmake -S $(EBOOT) -B $(EBOOT_BUILD) -G Ninja \
+	CLICOLOR_FORCE=1 cmake -S $(EBOOT) -B $(EBOOT_BUILD) -G Ninja \
+		-DCMAKE_COLOR_DIAGNOSTICS=ON \
 		-DBUILD_STYLE="$(BUILD_STYLE)" \
 		-DIMG4_KEYS="$(abspath $(IMG4_KEYS))" \
 		-DEXTRA_DISK_FILES="$(abspath $(KERNELCACHE))"
@@ -61,10 +65,12 @@ $(NVRAM_TOOL): tools/nvram/main.c $(EBOOT)/src/nvram.c | Build
 	cc -O2 -Wall -I$(EBOOT)/include -o $@ tools/nvram/main.c $(EBOOT)/src/nvram.c
 
 $(EMEX64_LLVM)/clang:
-	EmexToolchain/llvm/build.sh
+	$(EMEXTOOLCHAIN)/llvm/build.sh
 
 $(EMEX64VM):
-	$(MAKE) -C EmexToolchain all
+	CLICOLOR_FORCE=1 cmake -S $(EMEXTOOLCHAIN) -B $(EMEXTOOLCHAIN_BUILD) -G Ninja \
+		-DCMAKE_COLOR_DIAGNOSTICS=ON
+	cmake --build $(EMEXTOOLCHAIN_BUILD)
 
 verbose: $(NVRAM_TOOL)
 	$(NVRAM_TOOL) -f "$(NVRAM)" boot-args=-v
@@ -82,10 +88,10 @@ run-verbose: all $(NVRAM_TOOL)
 
 clean:
 	rm -rf $(EBOOT_BUILD)
+	rm -rf $(EMEXTOOLCHAIN_BUILD)
 	rm -rf Build
-	@if [ -d "$(EBOOT_BUILD)" ]; then cmake --build $(EBOOT_BUILD) --target clean; fi
 
 clean-all: clean
-	rm -rf EmexToolchain/llvm/build
-	rm -rf EmexToolchain/llvm/install
-	rm -rf EmexToolchain/llvm/llvm-project
+	rm -rf $(EMEXTOOLCHAIN)/llvm/build
+	rm -rf $(EMEXTOOLCHAIN)/llvm/install
+	rm -rf $(EMEXTOOLCHAIN)/llvm/llvm-project
