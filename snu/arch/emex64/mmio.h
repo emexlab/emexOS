@@ -41,7 +41,6 @@
 #define EMEX64_IOAPIC_BASE          (EMEX64_MMIO_BASE + (EMEX64_PAGE_SIZE * 9))     /* Input Output Advanced Programmable Interrupt Controller */
 #define EMEX64_CPUID_BASE           (EMEX64_MMIO_BASE + (EMEX64_PAGE_SIZE * 10))    /* Central Processing Unit Identification */
 #define EMEX64_NVRAM_BASE           (EMEX64_MMIO_BASE + (EMEX64_PAGE_SIZE * 11))    /* Non Volatile Random Access Memory */
-#define EMEX64_UDP_BASE             (EMEX64_MMIO_BASE + (EMEX64_PAGE_SIZE * 12))
 
 /* MMIO sizes */
 #define EMEX64_INTC_SIZE            0x30
