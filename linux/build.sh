@@ -433,7 +433,7 @@ apply() {
 apply "$SRC/linux" "$HERE/patches/linux.patch"
 apply "$SRC/glibc" "$HERE/patches/glibc.patch"
 apply "$SRC/systemd" "$HERE/patches/systemd.patch"
-#cp -R "$HERE/overlay/linux/." "$SRC/linux/"
+cp -R "$HERE/overlay/linux/." "$SRC/linux/"
 cp -R "$HERE/overlay/glibc/." "$SRC/glibc/"
 
 la64_config_sub() {
@@ -515,7 +515,7 @@ unstage linux-libc-dev
 GCC_ENV="TARGET=$TARGET PREFIX=$GCC_PREFIX SYSROOT=$SYSROOT EMEX64_LLVM=$EMEX64_LLVM JOBS=$JOBS"
 if [ ! -x "$GCC_PREFIX/bin/$TARGET-gcc" ] || [ ! -f "$SYSROOT/usr/include/stdio.h" ]; then
     echo "== GCC (stage 1)"
-    env $GCC_ENV STAGE=1 "$HERE/../gcc/build.sh" $FETCH
+    env $GCC_ENV STAGE=1 "$HERE/../EmexToolchain/gcc/build.sh" $FETCH
 fi
 PATH=$GCC_PREFIX/bin:$PATH
 export PATH
