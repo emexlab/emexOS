@@ -340,3 +340,98 @@ tarball "$SRC/inetutils" \
     "https://ftpmirror.gnu.org/gnu/inetutils/inetutils-$INETUTILS_VERSION.tar.gz" \
     "https://ftp.gnu.org/gnu/inetutils/inetutils-$INETUTILS_VERSION.tar.gz" \
     "http://archive.ubuntu.com/ubuntu/pool/main/i/inetutils/inetutils_$INETUTILS_VERSION.orig.tar.gz"
+
+gcrypt() {
+    tarball "$SRC/$1" "https://gnupg.org/ftp/gcrypt/$1/$1-$2.tar.bz2" \
+        "https://www.gnupg.org/ftp/gcrypt/$1/$1-$2.tar.bz2" \
+        "https://mirrors.dotsrc.org/gcrypt/$1/$1-$2.tar.bz2" \
+        "https://ftp.heanet.ie/mirrors/ftp.gnupg.org/gcrypt/$1/$1-$2.tar.bz2"
+}
+
+if [ ! -f "$SRC/cacert.pem" ]; then
+    [ $fetch = 1 ] || { echo "no $SRC/cacert.pem" >&2; exit 1; }
+    for url in https://curl.se/ca/cacert.pem \
+               https://raw.githubusercontent.com/certifi/python-certifi/master/certifi/cacert.pem; do
+        echo "== fetching $url"
+        curl -fSL --progress-bar --connect-timeout 30 --max-time 300 -o "$SRC/cacert.pem.new" "$url" &&
+            mv "$SRC/cacert.pem.new" "$SRC/cacert.pem" && break
+    done
+    [ -f "$SRC/cacert.pem" ] || { echo "could not fetch the CA certificates" >&2; exit 1; }
+fi
+
+tarball "$SRC/xz" \
+    "https://github.com/tukaani-project/xz/releases/download/v$XZ_VERSION/xz-$XZ_VERSION.tar.xz" \
+    "https://downloads.sourceforge.net/project/lzmautils/xz-$XZ_VERSION.tar.xz"
+tarball "$SRC/zstd" \
+    "https://github.com/facebook/zstd/releases/download/v$ZSTD_VERSION/zstd-$ZSTD_VERSION.tar.gz"
+clone "$SRC/libmd" "$LIBMD_VERSION" \
+    https://git.hadrons.org/git/libmd.git https://github.com/guillemj/libmd.git
+clone "$SRC/dpkg" "$DPKG_VERSION" \
+    https://git.dpkg.org/git/dpkg/dpkg.git https://salsa.debian.org/dpkg-team/dpkg.git \
+    https://github.com/guillemj/dpkg.git
+tarball "$SRC/kmod" \
+    "https://www.kernel.org/pub/linux/utils/kernel/kmod/kmod-$KMOD_VERSION.tar.xz" \
+    "https://mirrors.edge.kernel.org/pub/linux/utils/kernel/kmod/kmod-$KMOD_VERSION.tar.xz"
+tarball "$SRC/bzip2" "https://sourceware.org/pub/bzip2/bzip2-$BZIP2_VERSION.tar.gz"
+tarball "$SRC/lz4" "https://github.com/lz4/lz4/releases/download/v$LZ4_VERSION/lz4-$LZ4_VERSION.tar.gz"
+clone "$SRC/xxhash" "v$XXHASH_VERSION" https://github.com/Cyan4973/xxHash.git
+tarball "$SRC/db" "https://download.oracle.com/berkeley-db/db-$BDB_VERSION.tar.gz" \
+    "https://deb.debian.org/debian/pool/main/d/db5.3/db5.3_$BDB_VERSION+dfsg2.orig.tar.xz" \
+    "http://archive.ubuntu.com/ubuntu/pool/main/d/db5.3/db5.3_$BDB_VERSION+dfsg2.orig.tar.xz"
+clone "$SRC/triehash" "v$TRIEHASH_VERSION" https://github.com/julian-klode/triehash.git
+clone "$SRC/apt" "$APT_VERSION" https://salsa.debian.org/apt-team/apt.git \
+    https://github.com/Debian/apt.git
+
+gcrypt() {
+    tarball "$SRC/$1" "https://gnupg.org/ftp/gcrypt/$1/$1-$2.tar.bz2" \
+        "https://www.gnupg.org/ftp/gcrypt/$1/$1-$2.tar.bz2" \
+        "https://mirrors.dotsrc.org/gcrypt/$1/$1-$2.tar.bz2" \
+        "https://ftp.heanet.ie/mirrors/ftp.gnupg.org/gcrypt/$1/$1-$2.tar.bz2"
+}
+
+gcrypt libgpg-error "$LIBGPG_ERROR_VERSION"
+gcrypt libgcrypt "$LIBGCRYPT_VERSION"
+gcrypt libassuan "$LIBASSUAN_VERSION"
+gcrypt libksba "$LIBKSBA_VERSION"
+gcrypt npth "$NPTH_VERSION"
+gcrypt gnupg "$GNUPG_VERSION"
+
+for d in libmd dpkg; do
+    [ -x "$SRC/$d/configure" ] || (cd "$SRC/$d" && ./autogen) >/dev/null
+done
+
+grep -q '^emex64' "$SRC/dpkg/data/cputable" ||
+    printf 'emex64\t\tla64\t\t(la64|emex64)\t\t64\tlittle\nemex64e\t\tla64e\t\t(la64e|emex64e)\t\t64\tlittle\n' \
+        >> "$SRC/dpkg/data/cputable"
+
+clone "$SRC/2048" "$GAME2048_VERSION" \
+    https://github.com/mevdschee/2048.c.git
+clone "$SRC/fastfetch" "$FASTFETCH_VERSION" \
+    https://github.com/fastfetch-cli/fastfetch.git
+tarball "$SRC/htop" \
+    "https://github.com/htop-dev/htop/releases/download/$HTOP_VERSION/htop-$HTOP_VERSION.tar.xz"
+tarball "$SRC/zsh" \
+    "https://www.zsh.org/pub/zsh-$ZSH_VERSION.tar.xz" \
+    "https://downloads.sourceforge.net/project/zsh/zsh/$ZSH_VERSION/zsh-$ZSH_VERSION.tar.xz" \
+    "http://archive.ubuntu.com/ubuntu/pool/main/z/zsh/zsh_$ZSH_VERSION.orig.tar.xz"
+
+# patching stage
+apply() {
+    dir=$1 patch=$2
+    [ -f "$patch" ] || return 0
+    sum=$(cksum < "$patch" | cut -d' ' -f1)
+    if [ "$(cat "$dir/.emex64-applied" 2>/dev/null)" != "$sum" ]; then
+        echo "== applying $(basename "$patch")"
+        if [ -f "$dir/.emex64-applied" ]; then
+            (cd "$dir" && git checkout -- .)
+        fi
+        (cd "$dir" && git apply --whitespace=nowarn "$patch")
+        echo "$sum" > "$dir/.emex64-applied"
+    fi
+}
+
+apply "$SRC/linux" "$HERE/patches/linux.patch"
+apply "$SRC/glibc" "$HERE/patches/glibc.patch"
+apply "$SRC/systemd" "$HERE/patches/systemd.patch"
+#cp -R "$HERE/overlay/linux/." "$SRC/linux/"
+#cp -R "$HERE/overlay/glibc/." "$SRC/glibc/"

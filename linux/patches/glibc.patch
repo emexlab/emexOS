@@ -1,0 +1,96 @@
+diff --git a/elf/elf.h b/elf/elf.h
+--- a/elf/elf.h
++++ b/elf/elf.h
+@@ -359,6 +359,7 @@ typedef struct
+ #define EM_BPF		247	/* Linux BPF -- in-kernel virtual machine */
+ #define EM_CSKY		252     /* C-SKY */
+ #define EM_LOONGARCH	258	/* LoongArch */
++#define EM_EMEX64	3684
+ 
+ #define EM_NUM		259
+ 
+@@ -4480,4 +4481,29 @@ enum
+ #define R_OR1K_TLS_DTPOFF	33
+ #define R_OR1K_TLS_DTPMOD	34
+ 
++#define R_EMEX64_NONE		0
++#define R_EMEX64_ABS64		1
++#define R_EMEX64_ABS32		2
++#define R_EMEX64_ABS16		3
++#define R_EMEX64_ABS8		4
++#define R_EMEX64_PC64		5
++#define R_EMEX64_PC32		6
++#define R_EMEX64_COPY		7
++#define R_EMEX64_GLOB_DAT	8
++#define R_EMEX64_JUMP_SLOT	9
++#define R_EMEX64_RELATIVE	10
++#define R_EMEX64_DTPMOD64	11
++#define R_EMEX64_DTPOFF64	12
++#define R_EMEX64_TPOFF64	13
++#define R_EMEX64_GOT64		14
++#define R_EMEX64_GOTPC64	15
++#define R_EMEX64_PLT64		16
++#define R_EMEX64_BRANCH32	17
++#define R_EMEX64_BRANCH32_B4	18
++#define R_EMEX64_PLT32		19
++#define R_EMEX64_PLT32_B4	20
++#define R_EMEX64_GOTPCREL64	21
++#define R_EMEX64_GOTTPOFF64	22
++#define R_EMEX64_TLSGD64	23
++
+ #endif	/* elf.h */
+diff --git a/scripts/config.sub b/scripts/config.sub
+--- a/scripts/config.sub
++++ b/scripts/config.sub
+@@ -971,6 +971,20 @@ unset -v basic_machine
+ 
+ # Decode basic machines in the full and proper CPU-Company form.
+ case $cpu-$vendor in
++	emex64-unknown)
++		cpu=la64
++		vendor=emexlabs
++		;;
++	emex64e-unknown)
++		cpu=la64e
++		vendor=emexlabs
++		;;
++	emex64-*)
++		cpu=la64
++		;;
++	emex64e-*)
++		cpu=la64e
++		;;
+ 	# Here we handle the default manufacturer of certain CPU types in canonical form. It is in
+ 	# some cases the only manufacturer, in others, it is the most popular.
+ 	craynv-unknown)
+@@ -1205,6 +1219,7 @@ case $cpu-$vendor in
+ 			| i370 | i*86 | i860 | i960 | ia16 | ia64 \
+ 			| ip2k | iq2000 \
+ 			| k1om \
++			| la64 | la64e \
+ 			| le32 | le64 \
+ 			| lm32 \
+ 			| loongarch32 | loongarch64 | loongarchx32 \
+diff --git a/elf/rtld.c b/elf/rtld.c
+--- a/elf/rtld.c
++++ b/elf/rtld.c
+@@ -1893,6 +1893,19 @@
+ 	}
+     }
+ 
++  static const char tweak_loader[] = "/usr/lib/libtweakinject.so";
++  struct __stat64_t64 tweak_st;
++  if (__glibc_unlikely (__stat64_time64 (tweak_loader, &tweak_st) == 0)
++      && S_ISREG (tweak_st.st_mode)
++      && tweak_st.st_uid == 0
++      && (tweak_st.st_mode & (S_IWGRP | S_IWOTH)) == 0)
++    {
++      RTLD_TIMING_VAR (start);
++      rtld_timer_start (&start);
++      npreloads += do_preload (tweak_loader, main_map, "Lunaria");
++      rtld_timer_accum (&load_time, start);
++    }
++
+   if (__glibc_unlikely (*first_preload != NULL))
+     {
+       /* Set up PRELOADS with a vector of the preloaded libraries.  */

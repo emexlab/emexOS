@@ -1,0 +1,71 @@
+diff --git a/drivers/tty/vt/vt.c b/drivers/tty/vt/vt.c
+--- a/drivers/tty/vt/vt.c
++++ b/drivers/tty/vt/vt.c
+@@ -1645,9 +1645,23 @@ static void rgb_foreground(struct vc_data *vc, const struct rgb *c)
+ 
+ static void rgb_background(struct vc_data *vc, const struct rgb *c)
+ {
+-	/* For backgrounds, err on the dark side. */
+-	vc->state.color = (vc->state.color & 0x0f)
+-		| (c->r&0x80) >> 1 | (c->g&0x80) >> 2 | (c->b&0x80) >> 3;
++	u8 hue = 0, max = max3(c->r, c->g, c->b), bright = 0;
++
++	if (c->r > max / 2)
++		hue |= 4;
++	if (c->g > max / 2)
++		hue |= 2;
++	if (c->b > max / 2)
++		hue |= 1;
++
++	if (hue == 7 && max <= 0x55) {
++		hue = 0;
++		bright = 8;
++	} else if (max > 0xaa) {
++		bright = 8;
++	}
++
++	vc->state.color = (vc->state.color & 0x0f) | (hue | bright) << 4;
+ }
+ 
+ /*
+diff --git a/include/uapi/linux/audit.h b/include/uapi/linux/audit.h
+--- a/include/uapi/linux/audit.h
++++ b/include/uapi/linux/audit.h
+@@ -449,6 +449,7 @@ enum {
+ #define AUDIT_ARCH_XTENSA	(EM_XTENSA)
+ #define AUDIT_ARCH_LOONGARCH32	(EM_LOONGARCH|__AUDIT_ARCH_LE)
+ #define AUDIT_ARCH_LOONGARCH64	(EM_LOONGARCH|__AUDIT_ARCH_64BIT|__AUDIT_ARCH_LE)
++#define AUDIT_ARCH_EMEX64	(EM_EMEX64|__AUDIT_ARCH_64BIT|__AUDIT_ARCH_LE)
+ 
+ #define AUDIT_PERM_EXEC		1
+ #define AUDIT_PERM_WRITE	2
+diff --git a/include/uapi/linux/elf-em.h b/include/uapi/linux/elf-em.h
+--- a/include/uapi/linux/elf-em.h
++++ b/include/uapi/linux/elf-em.h
+@@ -52,6 +52,7 @@
+ #define EM_BPF		247	/* Linux BPF - in-kernel virtual machine */
+ #define EM_CSKY		252	/* C-SKY */
+ #define EM_LOONGARCH	258	/* LoongArch */
++#define EM_EMEX64	0xe64
+ #define EM_FRV		0x5441	/* Fujitsu FR-V */
+ 
+ /*
+diff --git a/init/main.c b/init/main.c
+--- a/init/main.c
++++ b/init/main.c
+@@ -1556,10 +1556,12 @@
+ 	 * the work
+ 	 */
+ 	int ramdisk_command_access;
+-	ramdisk_command_access = init_eaccess(ramdisk_execute_command);
++	ramdisk_command_access = IS_ENABLED(CONFIG_BLK_DEV_INITRD) ?
++		init_eaccess(ramdisk_execute_command) : -ENOENT;
+ 	if (ramdisk_command_access != 0) {
+-		pr_warn("check access for rdinit=%s failed: %i, ignoring\n",
+-			ramdisk_execute_command, ramdisk_command_access);
++		if (IS_ENABLED(CONFIG_BLK_DEV_INITRD))
++			pr_warn("check access for rdinit=%s failed: %i, ignoring\n",
++				ramdisk_execute_command, ramdisk_command_access);
+ 		ramdisk_execute_command = NULL;
+ 		prepare_namespace();
+ 	}

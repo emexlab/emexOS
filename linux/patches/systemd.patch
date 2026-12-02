@@ -1,0 +1,55 @@
+diff --git a/src/basic/architecture.c b/src/basic/architecture.c
+--- a/src/basic/architecture.c
++++ b/src/basic/architecture.c
+@@ -69,6 +69,10 @@ Architecture uname_architecture(void) {
+                 { "parisc64",   ARCHITECTURE_PARISC64 },
+                 { "parisc",     ARCHITECTURE_PARISC   },
+
++#elif defined(__emex64__)
++                { "emex64e",    ARCHITECTURE_EMEX64   },
++                { "emex64",     ARCHITECTURE_EMEX64   },
++
+ #elif defined(__loongarch_lp64)
+                 { "loongarch64", ARCHITECTURE_LOONGARCH64 },
+
+@@ -147,6 +151,7 @@ static const char *const architecture_table[_ARCHITECTURE_MAX] = {
+         [ARCHITECTURE_ARC]         = "arc",
+         [ARCHITECTURE_ARC_BE]      = "arc-be",
+         [ARCHITECTURE_CRIS]        = "cris",
++        [ARCHITECTURE_EMEX64]      = "emex64",
+         [ARCHITECTURE_X86_64]      = "x86-64",
+         [ARCHITECTURE_X86]         = "x86",
+         [ARCHITECTURE_IA64]        = "ia64",
+diff --git a/src/basic/architecture.h b/src/basic/architecture.h
+--- a/src/basic/architecture.h
++++ b/src/basic/architecture.h
+@@ -18,6 +18,7 @@ typedef enum {
+         ARCHITECTURE_ARM64_BE,
+         ARCHITECTURE_ARM_BE,
+         ARCHITECTURE_CRIS,
++        ARCHITECTURE_EMEX64,
+         ARCHITECTURE_IA64,
+         ARCHITECTURE_LOONGARCH64,
+         ARCHITECTURE_M68K,
+@@ -197,6 +198,9 @@ Architecture uname_architecture(void);
+ #  elif defined(__SH4A__)
+ #    define LIB_ARCH_TUPLE "sh4a-linux-gnu"
+ #  endif
++#elif defined(__emex64__)
++#  define native_architecture() ARCHITECTURE_EMEX64
++#  define LIB_ARCH_TUPLE "emex64-linux-gnu"
+ #elif defined(__loongarch_lp64)
+ #  define native_architecture() ARCHITECTURE_LOONGARCH64
+ #  if defined(__loongarch_double_float)
+diff --git a/src/shared/base-filesystem.c b/src/shared/base-filesystem.c
+--- a/src/shared/base-filesystem.c
++++ b/src/shared/base-filesystem.c
+@@ -80,6 +80,8 @@ static const BaseFilesystem table[] = {
+         { "lib64",    0, "usr/lib64\0"
+                          "usr/lib\0",                "ld-linux-x86-64.so.2" },
+ #  define KNOW_LIB64_DIRS 1
++#elif defined(__emex64__)
++#  define KNOW_LIB64_DIRS 1
+ #elif defined(__ia64__)
+ #elif defined(__loongarch_lp64)
+ #  define KNOW_LIB64_DIRS 1
