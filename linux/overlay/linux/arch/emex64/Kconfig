@@ -1,0 +1,190 @@
+# SPDX-License-Identifier: GPL-2.0
+
+config EMEX64
+	def_bool y
+	select ARCH_HAS_CURRENT_STACK_POINTER
+	select ARCH_HAS_STRICT_KERNEL_RWX
+	select ARCH_HAS_ELF_RANDOMIZE
+	select ARCH_STACKWALK
+	select ARCH_USE_QUEUED_RWLOCKS
+	select ARCH_WANT_DEFAULT_TOPDOWN_MMAP_LAYOUT
+	select ARCH_WANT_FRAME_POINTERS
+	select CLONE_BACKWARDS
+	select GENERIC_CPU_DEVICES
+	select GENERIC_PCI_IOMAP
+	select GENERIC_IOREMAP
+	select HAVE_PCI
+	select GENERIC_ENTRY
+	select GENERIC_GETTIMEOFDAY
+	select GENERIC_TIME_VSYSCALL
+	select HAVE_GENERIC_VDSO
+	select HAVE_ARCH_SECCOMP_FILTER
+	select HAVE_MOD_ARCH_SPECIFIC
+	select HAVE_PERF_EVENTS
+	select MODULES_USE_ELF_RELA
+	select GENERIC_IRQ_PROBE
+	select GENERIC_IRQ_SHOW
+	select GENERIC_SCHED_CLOCK
+	select GENERIC_SMP_IDLE_THREAD
+	select GENERIC_STRNCPY_FROM_USER
+	select GENERIC_STRNLEN_USER
+	select SERIAL_CORE
+	select SERIAL_CORE_CONSOLE
+	select HAVE_ARCH_MMAP_RND_BITS
+	select LOCK_MM_AND_FIND_VMA
+	select HAVE_ARCH_TRACEHOOK
+	select HAVE_SYSCALL_TRACEPOINTS
+	select HAVE_PAGE_SIZE_8KB
+	select IRQ_FORCED_THREADING
+	select MMU_GATHER_NO_RANGE
+	select THREAD_INFO_IN_TASK
+	select TRACE_IRQFLAGS_SUPPORT
+
+config 64BIT
+	def_bool y
+
+config MMU
+	def_bool y
+
+config PAGE_OFFSET
+	hex
+	default 0x0010000000000000
+
+config PGTABLE_LEVELS
+	int
+	default 4
+
+config ARCH_MMAP_RND_BITS_MIN
+	default 18
+
+config ARCH_MMAP_RND_BITS_MAX
+	default 24
+
+config GENERIC_CALIBRATE_DELAY
+	def_bool y
+
+config STACKTRACE_SUPPORT
+	def_bool y
+
+config LOCKDEP_SUPPORT
+	def_bool y
+
+config GENERIC_HWEIGHT
+	def_bool y
+
+config GENERIC_CSUM
+	def_bool y
+
+config NO_IOPORT_MAP
+	def_bool y
+
+config ARCH_SUSPEND_POSSIBLE
+	def_bool y
+
+config ARCH_FLATMEM_ENABLE
+	def_bool y
+
+menu "emex64 platform"
+
+config SMP
+	bool "Symmetric multi-processing"
+	default y
+
+config HOTPLUG_CPU
+	bool "Taking CPUs offline and back online"
+	depends on SMP
+	default y
+	select GENERIC_IRQ_MIGRATION
+	select HOTPLUG_CORE_SYNC_DEAD
+
+config NR_CPUS
+	int "Maximum number of CPUs (2-32)"
+	range 2 32
+	depends on SMP
+	default 32
+
+config EMEX64_SATA
+	bool "emex64 SATA host controller"
+	depends on SCSI && BLK_DEV_SD
+	default y
+
+config EMEX64_NVME
+	bool "emex64 NAND storage (NVMe)"
+	depends on BLOCK
+	select NVME_CORE
+	default y
+
+config EMEX64_USB
+	bool "emex64 USB host controller"
+	depends on USB
+	default y
+
+config EMEX64_FB
+	bool "The firmware's framebuffer"
+	depends on FB
+	select FB_IOMEM_HELPERS
+	default y
+
+config EMEX64_KBD
+	bool "emex64 8042 keyboard"
+	depends on INPUT
+	default y
+
+config EMEX64_MOUSE
+	bool "emex64 8042 mouse"
+	depends on EMEX64_KBD
+	default y
+
+config EMEX64_SOUND
+	bool "emex64 Sound Blaster 16"
+	depends on SND=y
+	select SND_PCM
+	select SND_HWDEP
+	default y
+
+config EMEX64_NET
+	bool "emex64 network controller"
+	depends on NET
+	default y
+
+config EMEX64_VIRTIO
+	bool "Virtio devices on the emex64 PCIe bus"
+	select VIRTIO
+	select VIRTIO_CONSOLE if TTY
+	default y
+
+config EFI
+	bool "UEFI support"
+	select UCS2_STRING
+	default y
+
+config EMEX64_EFIVARS
+	bool "UEFI variables from the machine's NVRAM"
+	depends on EFI
+	default y
+
+config EMEX64_PAC_KERNEL
+	bool "Pointer authentication for the kernel (emex64e)"
+	default y
+
+config RELOCATABLE
+	bool
+
+config RANDOMIZE_BASE
+	bool "Randomize the address of the kernel image (KASLR)"
+	select RELOCATABLE
+	default y
+
+config CMDLINE
+	string "Kernel command line"
+	default "root=PARTLABEL=emex64-root rootwait rw"
+
+source "kernel/Kconfig.hz"
+
+endmenu
+
+menu "Power management options"
+
+source "kernel/power/Kconfig"
+
+endmenu

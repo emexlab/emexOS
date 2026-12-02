@@ -434,4 +434,137 @@ apply "$SRC/linux" "$HERE/patches/linux.patch"
 apply "$SRC/glibc" "$HERE/patches/glibc.patch"
 apply "$SRC/systemd" "$HERE/patches/systemd.patch"
 #cp -R "$HERE/overlay/linux/." "$SRC/linux/"
-#cp -R "$HERE/overlay/glibc/." "$SRC/glibc/"
+cp -R "$HERE/overlay/glibc/." "$SRC/glibc/"
+
+la64_config_sub() {
+    grep -q la64e "$1" && return 0
+    awk '
+/^case \$cpu-\$vendor in$/ && !done {
+    print
+    print "\t# emex64 and emex64e are the Emex Labs names of la64 and la64e"
+    print "\temex64-unknown)"
+    print "\t\tcpu=la64"
+    print "\t\tvendor=emexlabs"
+    print "\t\t;;"
+    print "\temex64e-unknown)"
+    print "\t\tcpu=la64e"
+    print "\t\tvendor=emexlabs"
+    print "\t\t;;"
+    print "\temex64-*)"
+    print "\t\tcpu=la64"
+    print "\t\t;;"
+    print "\temex64e-*)"
+    print "\t\tcpu=la64e"
+    print "\t\t;;"
+    done = 1
+    next
+}
+{ print }' "$1" |
+    sed -e 's/^\([[:space:]]*| e2k\)\( | emex64\)\{0,1\} \\$/\1 | la64 | la64e \\/' \
+        -e 's/| e2k | elxsi\( | emex64\)\{0,1\}\( | emex64e\)\{0,1\} | epiphany \\/| e2k | elxsi | epiphany | la64 | la64e \\/' \
+        > "$1.new"
+    mv "$1.new" "$1"
+    chmod +x "$1"
+    if ! grep -q la64e "$1"; then
+        cp "$SRC/glibc/scripts/config.sub" "$1"
+        chmod +x "$1"
+    fi
+}
+
+for f in $(find -H "$SRC/ncurses" "$SRC/bash" "$SRC/coreutils" "$SRC/findutils" "$SRC/grep" \
+                   "$SRC/sed" "$SRC/diffutils" "$SRC/gzip" "$SRC/tar" "$SRC/less" "$SRC/nano" \
+                   "$SRC/util-linux" "$SRC/e2fsprogs" "$SRC/libxcrypt" "$SRC/shadow" "$SRC/procps" \
+                   "$SRC/kbd" "$SRC/htop" "$SRC/zsh" "$SRC/expat" "$SRC/openssh" "$SRC/curl" \
+                   "$SRC/wget" "$SRC/inetutils" "$SRC/xz" "$SRC/libmd" "$SRC/dpkg" \
+                   "$SRC/libgpg-error" "$SRC/libgcrypt" "$SRC/libassuan" "$SRC/libksba" \
+                   "$SRC/npth" "$SRC/gnupg" "$SRC/dialog" "$SRC/sudo" "$SRC/libedit" \
+                   -maxdepth 3 -name config.sub); do
+    la64_config_sub "$f"
+    sh "$f" $HOST >/dev/null
+done
+
+KHOSTCFLAGS=
+if [ "$(uname -s)" != Linux ]; then
+    HOSTINC=$BUILD/host-include
+    mkdir -p "$HOSTINC"
+    cp "$SRC/glibc/elf/elf.h" "$HOST_DIR/byteswap.h" "$HOST_DIR/host-compat.h" "$HOSTINC/"
+    KHOSTCFLAGS="-I$HOSTINC -include $HOSTINC/host-compat.h"
+fi
+
+kmake() {
+    HOSTCFLAGS="$KHOSTCFLAGS" $MAKE -C "$SRC/linux" O="$BUILD/linux" ARCH=emex64 LLVM="$EMEX64_LLVM/" CLANG_TARGET_FLAGS_emex64=emex64-linux-gnu HOSTCC="$HOSTCC" EXTRAVERSION="${LINUX_LOCALVERSION:-}" LOCALVERSION= "$@"
+}
+
+echo "== Linux $LINUX_VERSION headers"
+mkdir -p "$BUILD/linux"
+DEFCONFIG=$HERE/overlay/linux/arch/emex64/configs/emex64_defconfig
+cmp -s "$DEFCONFIG" "$BUILD/linux/.defconfig.emex64" || {
+    kmake emex64_defconfig >/dev/null
+    cp "$DEFCONFIG" "$BUILD/linux/.defconfig.emex64"
+}
+pkg linux-libc-dev "${LINUX_VERSION#v}${LINUX_LOCALVERSION:-}"
+kmake headers >/dev/null
+
+stage linux-libc-dev
+(cd "$BUILD/linux/usr/include" && find . -name '*.h' | while read -r h; do
+    mkdir -p "$STAGE/usr/include/$(dirname "$h")"
+    cp -p "$h" "$STAGE/usr/include/$h"
+done)
+unstage linux-libc-dev
+
+GCC_ENV="TARGET=$TARGET PREFIX=$GCC_PREFIX SYSROOT=$SYSROOT EMEX64_LLVM=$EMEX64_LLVM JOBS=$JOBS"
+if [ ! -x "$GCC_PREFIX/bin/$TARGET-gcc" ] || [ ! -f "$SYSROOT/usr/include/stdio.h" ]; then
+    echo "== GCC (stage 1)"
+    env $GCC_ENV STAGE=1 "$HERE/../gcc/build.sh" $FETCH
+fi
+PATH=$GCC_PREFIX/bin:$PATH
+export PATH
+
+# glibc
+pkg glibc "$GLIBC_VERSION"
+echo "== glibc $GLIBC_VERSION"
+
+owns glibc usr/include/gnu/stubs.h
+owns glibc usr/bin/ld.so
+GLIBC_BUILD=$BUILD/glibc
+rm -f "$BUILD/.case-test" "$BUILD/.CASE-TEST"
+touch "$BUILD/.case-test"
+if [ -e "$BUILD/.CASE-TEST" ]; then
+    GLIBC_VOLUME=$BUILD/glibc-volume
+    if [ ! -f "$BUILD/glibc-volume.sparseimage" ]; then
+        hdiutil create -size 16g -type SPARSE -fs "Case-sensitive APFS" \
+            -volname emex64-glibc "$BUILD/glibc-volume" >/dev/null
+    fi
+    if ! mount | grep -q " on $GLIBC_VOLUME "; then
+        mkdir -p "$GLIBC_VOLUME"
+        hdiutil attach -nobrowse -mountpoint "$GLIBC_VOLUME" \
+            "$BUILD/glibc-volume.sparseimage" >/dev/null
+    fi
+    touch "$GLIBC_VOLUME/.metadata_never_index"
+    mdutil -i off "$GLIBC_VOLUME" >/dev/null 2>&1 || true
+    GLIBC_BUILD=$GLIBC_VOLUME/build
+fi
+
+rm -f "$BUILD/.case-test"
+mkdir -p "$GLIBC_BUILD"
+if [ ! -f "$GLIBC_BUILD/config.make" ]; then
+    (cd "$GLIBC_BUILD" && "$SRC/glibc/configure" --host=$TARGET \
+        --build="$(sh "$SRC/glibc/scripts/config.guess")" \
+        --prefix=/usr --with-headers="$SYSROOT/usr/include" --enable-kernel=6.18.0 \
+        --disable-multi-arch --disable-werror --disable-nscd --disable-profile \
+        --disable-build-nscd CC=$TARGET-gcc CXX=false AR=$TARGET-ar RANLIB=$TARGET-ranlib \
+        OBJDUMP=$TARGET-objdump OBJCOPY=$TARGET-objcopy NM=$TARGET-nm STRIP=$TARGET-strip \
+        READELF=$TARGET-readelf BUILD_CC="$HOSTCC" MAKE="$(command -v "$MAKE")") >/dev/null
+fi
+
+GLIBC_SUM=$( (cat "$HERE/patches/glibc.patch"
+              find "$HERE/overlay/glibc" -type f | LC_ALL=C sort |
+                  while read -r f; do cat "$f"; done) | cksum | cut -d' ' -f1)
+if [ ! -f "$SYSROOT/usr/lib/libc.so.6" ] || ! grep -q "	glibc	" "$MANIFESTS/owners" ||
+   [ "$(cat "$BUILD/.glibc" 2>/dev/null)" != "$GLIBC_SUM" ]; then
+    $MAKE -C "$GLIBC_BUILD" -j "$JOBS" >/dev/null
+    $MAKE -C "$GLIBC_BUILD" install install_root="$SYSROOT" LINGUAS= >/dev/null
+    echo "$GLIBC_SUM" > "$BUILD/.glibc"
+fi
+
+pkg libgcc "$(ls "$GCC_PREFIX/lib/gcc/$TARGET" 2>/dev/null | head -1)"
