@@ -1,0 +1,48 @@
+#!/bin/sh
+
+set -f
+
+usage() {
+    echo "usage: which [-as] program ..." >&2
+    exit 2
+}
+
+all=0
+silent=0
+while getopts as opt; do
+    case $opt in
+    a) all=1 ;;
+    s) silent=1 ;;
+    *) usage ;;
+    esac
+done
+shift $((OPTIND - 1))
+[ $# -gt 0 ] || usage
+
+ret=0
+for prog; do
+    found=0
+    case $prog in
+    */*)
+        if [ -f "$prog" ] && [ -x "$prog" ]; then
+            [ $silent = 1 ] || printf '%s\n' "$prog"
+            found=1
+        fi
+        ;;
+    *)
+        old_ifs=$IFS
+        IFS=:
+        for dir in $PATH; do
+            [ -n "$dir" ] || dir=.
+            if [ -f "$dir/$prog" ] && [ -x "$dir/$prog" ]; then
+                [ $silent = 1 ] || printf '%s\n' "$dir/$prog"
+                found=1
+                [ $all = 1 ] || break
+            fi
+        done
+        IFS=$old_ifs
+        ;;
+    esac
+    [ $found = 1 ] || ret=1
+done
+exit $ret

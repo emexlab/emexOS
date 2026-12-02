@@ -1,0 +1,41 @@
+{
+    "logo": {
+        "type": "file",
+        "source": "/usr/share/shira/logo.txt",
+        "color": {
+            "1": "38;5;213",
+            "2": "38;5;170",
+            "3": "38;5;223",
+            "4": "38;5;45",
+            "5": "38;5;210",
+            "6": "38;5;189",
+            "7": "38;5;96",
+            "8": "38;5;203",
+            "9": "38;5;69"
+        }
+    },
+    "display": {
+        "color": {
+            "keys": "magenta",
+            "title": "magenta"
+        }
+    },
+    "modules": [
+        "title",
+        "separator",
+        "os",
+        "host",
+        "kernel",
+        "uptime",
+        "packages",
+        "shell",
+        "display",
+        "terminal",
+        "cpu",
+        "memory",
+        "disk",
+        "locale",
+        "break",
+        "colors"
+    ]
+}

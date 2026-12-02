@@ -666,4 +666,383 @@ for l in ncurses form panel menu tinfo; do
 done
 ln -sf libncursesw.so "$SYSROOT/usr/lib/libcurses.so"
 
+pkg libcap "$LIBCAP_VERSION"
+echo "== libcap $LIBCAP_VERSION, libxcrypt $LIBXCRYPT_VERSION"
+$MAKE -C "$SRC/libcap/libcap" CROSS_COMPILE=$TARGET- CC=$CC BUILD_CC="$HOSTCC" \
+    prefix=/usr lib=lib GOLANG=no PAM_CAP=no PTHREADS=no INDENT= >/dev/null
+$MAKE -C "$SRC/libcap/libcap" CROSS_COMPILE=$TARGET- CC=$CC BUILD_CC="$HOSTCC" \
+    prefix=/usr lib=lib GOLANG=no PAM_CAP=no PTHREADS=no INDENT= RAISE_SETFCAP=no \
+    DESTDIR="$SYSROOT" install >/dev/null
+$MAKE -C "$SRC/libcap/progs" CROSS_COMPILE=$TARGET- CC=$CC BUILD_CC="$HOSTCC" \
+    prefix=/usr lib=lib GOLANG=no PAM_CAP=no PTHREADS=no INDENT= RAISE_SETFCAP=no \
+    DESTDIR="$SYSROOT" install >/dev/null
+autotools libxcrypt -- --disable-static --enable-hashes=strong,glibc \
+    --enable-obsolete-api=no --disable-failure-tokens --disable-werror
 
+echo "== util-linux $UTIL_LINUX_VERSION"
+autotools util-linux -- --bindir=/usr/bin --sbindir=/usr/sbin --libdir=/usr/lib \
+    --disable-static --disable-nls --disable-asciidoc \
+    --disable-poman --disable-bash-completion --disable-makeinstall-chown \
+    --disable-makeinstall-setuid --disable-liblastlog2 --disable-pam-lastlog2 \
+    --disable-login --disable-su --disable-runuser --disable-chfn-chsh --disable-newgrp \
+    --disable-vipw --disable-nologin --disable-sulogin-emergency-mount \
+    --disable-kill --disable-raw --disable-uuidd --disable-lslogins \
+    --disable-hardlink --disable-ul --disable-write --disable-wall --disable-mesg \
+    --without-systemd --without-udev --without-python --without-readline \
+    --without-selinux --without-audit --without-cap-ng --without-libz \
+    --without-libmagic --without-econf --without-cryptsetup --without-btrfs \
+    --with-ncursesw --without-tinfo \
+    --with-systemdsystemunitdir=no --with-tmpfilesdir=no --with-sysusersdir=no
+for p in mount umount; do chmod 4755 "$SYSROOT/usr/bin/$p" 2>/dev/null || true; done
+
+echo "== e2fsprogs $E2FSPROGS_VERSION"
+autotools e2fsprogs BUILD_CC="$HOSTCC" -- --disable-nls --enable-elf-shlibs \
+    --disable-libuuid --disable-libblkid --disable-uuidd --disable-fsck \
+    --disable-e2initrd-helper --disable-fuse2fs --disable-imager --disable-defrag \
+    --without-libarchive --with-crond-dir=no --with-systemd-unit-dir=no \
+    --with-udev-rules-dir=no
+$MAKE -C "$BUILD/e2fsprogs" install-libs DESTDIR="$SYSROOT" >/dev/null
+
+echo "== bash $GNU_BASH_VERSION, coreutils $COREUTILS_VERSION, findutils, grep, sed, diffutils, tar, gzip, less"
+autotools bash CC_FOR_BUILD="$HOSTCC" bash_cv_sys_named_pipes=present \
+    bash_cv_printf_a_format=yes bash_cv_unusable_rtsigs=no bash_cv_getcwd_malloc=yes \
+    bash_cv_job_control_missing=present bash_cv_func_sigsetjmp=present \
+    bash_cv_dev_fd=standard bash_cv_wexitstatus_offset=8 bash_cv_func_ctype_nonascii=yes \
+    -- --without-bash-malloc --with-curses --disable-nls
+ln -sf bash "$SYSROOT/usr/bin/sh"
+GL="gl_cv_func_getcwd_path_max=yes gl_cv_func_getcwd_abort_bug=no gl_cv_func_working_mktime=yes gl_cv_func_mkdir_trailing_slash_works=yes gl_cv_func_mkdir_trailing_dot_works=yes gl_cv_func_nanosleep=yes gl_cv_func_strerror_r_works=yes gl_cv_func_getgroups_works=yes"
+autotools coreutils FORCE_UNSAFE_CONFIGURE=1 $GL -- --disable-nls --without-selinux \
+    --without-openssl --disable-libsmack --enable-install-program=arch,hostname \
+    --enable-no-install-program=kill,uptime --with-packager=emex64
+autotools findutils $GL -- --disable-nls --without-selinux
+autotools grep $GL -- --disable-nls --disable-perl-regexp
+autotools sed $GL -- --disable-nls --without-selinux
+autotools diffutils $GL -- --disable-nls
+autotools tar FORCE_UNSAFE_CONFIGURE=1 $GL -- --disable-nls --without-selinux
+autotools gzip $GL -- --disable-nls
+autotools less -- --with-regex=posix
+
+pkg systemd "$SYSTEMD_VERSION"
+echo "== systemd $SYSTEMD_VERSION"
+CROSS=$BUILD/meson-cross.txt
+cat > "$CROSS" <<CROSSFILE
+[binaries]
+c = '$GCC_PREFIX/bin/$CC'
+cpp = '$GCC_PREFIX/bin/$CXX'
+ar = '$EMEX64_LLVM/llvm-ar'
+strip = '$EMEX64_LLVM/llvm-strip'
+objcopy = '$EMEX64_LLVM/llvm-objcopy'
+pkg-config = 'pkg-config'
+
+[properties]
+sys_root = '$SYSROOT'
+pkg_config_libdir = '$PKG_CONFIG_LIBDIR'
+
+[host_machine]
+system = 'linux'
+cpu_family = 'la64'
+cpu = 'la64e'
+endian = 'little'
+CROSSFILE
+if [ ! -f "$BUILD/systemd/build.ninja" ]; then
+    "$MESON" setup "$BUILD/systemd" "$SRC/systemd" --cross-file "$CROSS" \
+        --prefix=/usr --libdir=lib --sysconfdir=/etc --localstatedir=/var --buildtype=release \
+        -Dmode=release -Dtests=false -Dinstall-tests=false -Dman=disabled -Dhtml=disabled \
+        -Dtranslations=false -Dlink-udev-shared=true -Dlink-systemctl-shared=true \
+        -Dseccomp=disabled -Dselinux=disabled -Dapparmor=disabled -Dpam=disabled \
+        -Dacl=disabled -Daudit=disabled -Dkmod=disabled -Dmicrohttpd=disabled \
+        -Dlibcryptsetup=disabled -Dlibcurl=disabled -Didn=false -Dlibidn2=disabled \
+        -Dlibidn=disabled -Dlibiptc=disabled -Dqrencode=disabled -Dgcrypt=disabled \
+        -Dgnutls=disabled -Dopenssl=disabled -Dp11kit=disabled -Dlibfido2=disabled \
+        -Dtpm2=disabled -Delfutils=disabled -Dzlib=disabled -Dbzip2=disabled \
+        -Dxz=disabled -Dlz4=disabled -Dzstd=disabled -Dxkbcommon=disabled \
+        -Dpcre2=disabled -Dglib=disabled -Ddbus=disabled -Dbpf-framework=disabled \
+        -Dpasswdqc=disabled -Dpwquality=disabled -Dblkid=enabled -Dfdisk=enabled \
+        -Dlibcryptsetup-plugins=disabled -Dpolkit=disabled -Defi=false -Dbootloader=disabled \
+        -Dukify=disabled -Dhomed=disabled -Dimportd=disabled -Dportabled=false \
+        -Dremote=disabled -Dnetworkd=true -Dresolve=false -Dtimesyncd=true \
+        -Dmachined=true -Dnspawn=enabled -Dvmspawn=disabled -Dstoragetm=false \
+        -Dfirstboot=true -Drepart=disabled -Dsysupdate=disabled -Dcoredump=true \
+        -Dpstore=false -Doomd=false -Dlogind=true -Dhostnamed=true -Dlocaled=true \
+        -Dtimedated=true -Dhwdb=true -Drfkill=false -Dbacklight=false -Dbinfmt=false \
+        -Dquotacheck=false -Dsmack=false -Dutmp=true -Dsysusers=true -Dtmpfiles=true \
+        -Dvconsole=true -Ddefault-kill-user-processes=false \
+        -Dsplit-bin=false -Dkernel-install=false -Danalyze=false \
+        -Dsbat-distro= -Dfallback-hostname=localhost \
+        -Dloadkeys-path=/usr/bin/loadkeys -Dsetfont-path=/usr/bin/setfont \
+        -Dsulogin-path=/usr/sbin/sulogin -Dmount-path=/usr/bin/mount \
+        -Dumount-path=/usr/bin/umount >/dev/null
+fi
+
+"$MESON" configure "$BUILD/systemd" -Dfallback-hostname=localhost \
+    -Dmachined=true -Dnspawn=enabled \
+    -Dnetworkd=true -Dtimesyncd=true -Dcoredump=true \
+    -Dbashcompletiondir=/usr/share/bash-completion/completions \
+    -Dzshcompletiondir=/usr/share/zsh/site-functions >/dev/null
+stray=${SYSROOT#/}
+rm -rf "$SYSROOT/${stray%%/*}"
+"$NINJA" -C "$BUILD/systemd" -j "$JOBS" >/dev/null
+stage systemd
+DESTDIR="$STAGE" "$MESON" install -C "$BUILD/systemd" --no-rebuild --quiet >/dev/null
+unstage systemd
+
+echo "== expat $EXPAT_VERSION, D-Bus $DBUS_VERSION"
+autotools expat -- --disable-static --without-docbook --without-examples \
+    --without-tests --without-xmlwf
+pkg dbus "$DBUS_VERSION"
+if [ ! -f "$BUILD/dbus/build.ninja" ]; then
+    "$MESON" setup "$BUILD/dbus" "$SRC/dbus" --cross-file "$CROSS" \
+        --prefix=/usr --libdir=lib --sysconfdir=/etc --localstatedir=/var --buildtype=release \
+        -Dsystemd=enabled -Dsystemd_system_unitdir=/usr/lib/systemd/system \
+        -Dsystemd_user_unitdir=/usr/lib/systemd/user -Druntime_dir=/run \
+        -Dsystem_socket=/run/dbus/system_bus_socket -Dsession_socket_dir=/tmp \
+        -Dmodular_tests=disabled -Dinstalled_tests=false -Dintrusive_tests=false \
+        -Dx11_autolaunch=disabled -Dxml_docs=disabled -Ddoxygen_docs=disabled \
+        -Dducktype_docs=disabled -Dqt_help=disabled -Dselinux=disabled \
+        -Dapparmor=disabled -Dlibaudit=disabled -Dlaunchd=disabled -Dkqueue=disabled \
+        -Dvalgrind=disabled -Depoll=enabled -Dinotify=enabled -Dchecks=false \
+        -Drelocation=disabled >/dev/null
+fi
+"$NINJA" -C "$BUILD/dbus" -j "$JOBS" >/dev/null
+stage dbus
+DESTDIR="$STAGE" "$MESON" install -C "$BUILD/dbus" --no-rebuild --quiet >/dev/null
+unstage dbus
+
+echo "== shadow $SHADOW_VERSION, procps-ng $PROCPS_VERSION, kbd $KBD_VERSION, iproute2 $IPROUTE2_VERSION"
+autotools shadow -- --disable-nls --disable-man --without-libpam --without-selinux --without-audit --without-acl --without-attr --without-tcb --without-nscd --without-sssd --without-libbsd --with-group-name-max-length=32 --with-su --disable-subordinate-ids --enable-logind
+
+for setting in "HOME_MODE 0700" "ENCRYPT_METHOD SHA512"; do
+    key=${setting%% *}
+    if ! grep -q "^$setting\$" "$SYSROOT/etc/login.defs"; then
+        sed "s/^#\{0,1\}$key[[:space:]].*/$setting/" "$SYSROOT/etc/login.defs" > "$SYSROOT/etc/login.defs.new"
+        grep -q "^$setting\$" "$SYSROOT/etc/login.defs.new" || echo "$setting" >> "$SYSROOT/etc/login.defs.new"
+        mv "$SYSROOT/etc/login.defs.new" "$SYSROOT/etc/login.defs"
+    fi
+done
+
+autotools procps -- --disable-nls --without-systemd --with-ncurses --disable-pidwait --disable-static
+autotools kbd -- --disable-nls --disable-vlock --disable-tests --disable-libkeymap --disable-optional-progs
+
+pkg iproute2 "$IPROUTE2_VERSION"
+if [ ! -f "$BUILD/iproute2/.emex64-built" ]; then
+    rm -rf "$BUILD/iproute2"
+    cp -R "$SRC/iproute2" "$BUILD/iproute2"
+    (cd "$BUILD/iproute2" && CC=$CC AR=$TARGET-ar PKG_CONFIG=pkg-config ./configure --prefix=/usr --libdir=/usr/lib) >/dev/null
+    $MAKE -C "$BUILD/iproute2" CC=$CC AR=$TARGET-ar HOSTCC="$HOSTCC" SUBDIRS="lib ip misc" -j "$JOBS" >/dev/null
+    touch "$BUILD/iproute2/.emex64-built"
+fi
+install -m 755 "$BUILD/iproute2/ip/ip" "$BUILD/iproute2/misc/ss" "$SYSROOT/usr/sbin/"
+
+echo "== sudo $SUDO_VERSION"
+AUTOTOOLS_INSTALL="install INSTALL_OWNER="
+autotools sudo -- --libexecdir=/usr/lib --disable-nls --without-pam --without-sendmail --without-selinux --without-apparmor --without-sssd --disable-log-server --with-editor=/usr/bin/nano --with-env-editor --with-rundir=/run/sudo --with-vardir=/var/lib/sudo --enable-tmpfiles.d=/usr/lib/tmpfiles.d
+AUTOTOOLS_INSTALL=install
+mkdir -p "$SYSROOT/etc/sudoers.d"
+cat > "$BUILD/sudoers.shira" <<'EOF'
+# the sudo group: the administrators
+%sudo ALL=(ALL:ALL) ALL
+EOF
+cmp -s "$BUILD/sudoers.shira" "$SYSROOT/etc/sudoers.d/shira" ||
+    cp "$BUILD/sudoers.shira" "$SYSROOT/etc/sudoers.d/shira"
+owns sudo etc/sudoers.d/shira
+
+echo "== zlib $ZLIB_VERSION, OpenSSL $OPENSSL_VERSION, OpenSSH $OPENSSH_VERSION, curl $CURL_VERSION, wget $WGET_VERSION, inetutils $INETUTILS_VERSION"
+pkg zlib "$ZLIB_VERSION"
+if [ ! -f "$BUILD/zlib/.emex64-built" ]; then
+    rm -rf "$BUILD/zlib"
+    cp -R "$SRC/zlib" "$BUILD/zlib"
+    (cd "$BUILD/zlib" && CHOST=$TARGET CC=$CC AR=$TARGET-ar RANLIB=$TARGET-ranlib CFLAGS=-O2 \
+        ./configure --prefix=/usr --libdir=/usr/lib --shared) >/dev/null
+    $MAKE -C "$BUILD/zlib" -j "$JOBS" >/dev/null
+    touch "$BUILD/zlib/.emex64-built"
+fi
+if once zlib; then
+    $MAKE -C "$BUILD/zlib" install DESTDIR="$SYSROOT" >/dev/null
+    installed zlib
+fi
+pkg openssl "$OPENSSL_VERSION"
+if [ ! -f "$BUILD/openssl/.emex64-built" ]; then
+    rm -rf "$BUILD/openssl"
+    mkdir -p "$BUILD/openssl"
+    (cd "$BUILD/openssl" && CC=$CC AR=$TARGET-ar RANLIB=$TARGET-ranlib perl "$SRC/openssl/Configure" \
+        linux-generic64 no-asm shared zlib no-tests no-docs --prefix=/usr --libdir=lib \
+        --openssldir=/etc/ssl -O2) >/dev/null
+    $MAKE -C "$BUILD/openssl" -j "$JOBS" build_sw >/dev/null
+    touch "$BUILD/openssl/.emex64-built"
+fi
+if once openssl || [ ! -f "$MANIFESTS/lists/openssl" ]; then
+    stage openssl
+    $MAKE -C "$BUILD/openssl" install_sw install_ssldirs DESTDIR="$STAGE" >/dev/null
+    unstage openssl
+    installed openssl
+fi
+mkdir -p "$SYSROOT/etc/ssl/certs"
+cp "$SRC/cacert.pem" "$SYSROOT/etc/ssl/cert.pem"
+ln -sf ../cert.pem "$SYSROOT/etc/ssl/certs/ca-certificates.crt"
+
+AUTOTOOLS_INSTALL=install-nokeys
+autotools openssh -- --sysconfdir=/etc/ssh --libexecdir=/usr/lib/ssh --with-pid-dir=/run --with-privsep-path=/var/empty --with-privsep-user=sshd --without-pam --disable-strip --disable-lastlog --disable-wtmp --disable-wtmpx --with-default-path=/usr/local/bin:/usr/bin --with-superuser-path=/usr/local/bin:/usr/bin
+AUTOTOOLS_INSTALL=install
+
+cmp -s "$HERE/rootfs-gnu/etc/ssh/sshd_config" "$SYSROOT/etc/ssh/sshd_config" ||
+    cp "$HERE/rootfs-gnu/etc/ssh/sshd_config" "$SYSROOT/etc/ssh/sshd_config"
+mkdir -p "$SYSROOT/usr/lib/systemd/system"
+cmp -s "$HERE/packages/openssh/sshd.service" "$SYSROOT/usr/lib/systemd/system/sshd.service" ||
+    cp "$HERE/packages/openssh/sshd.service" "$SYSROOT/usr/lib/systemd/system/sshd.service"
+owns openssh usr/lib/systemd/system/sshd.service
+autotools curl -- --with-openssl --with-zlib --with-ca-bundle=/etc/ssl/cert.pem --without-libpsl --without-brotli --without-zstd --without-nghttp2 --without-libidn2 --without-libssh2 --without-librtmp --disable-ldap --disable-ldaps --disable-manual --disable-docs --disable-static
+autotools wget $GL -- --disable-nls --with-ssl=openssl --without-libpsl --disable-iri --without-libidn --disable-pcre --disable-pcre2 --without-libuuid --without-metalink --disable-rpath
+autotools inetutils $GL CPPFLAGS=-DHAVE_TERMCAP_TGETENT=1 -- --disable-servers --disable-rcp --disable-rexec --disable-rlogin --disable-rsh --disable-talk --disable-hostname --disable-logger --without-wrap --without-pam --without-shishi --without-krb4 --without-krb5 --with-path-procnet-dev=/proc/net/dev
+
+echo "== xz $XZ_VERSION, zstd $ZSTD_VERSION, libmd $LIBMD_VERSION, dpkg $DPKG_VERSION"
+autotools xz -- --disable-nls --disable-doc --disable-static
+pkg zstd "$ZSTD_VERSION"
+if [ ! -f "$BUILD/zstd/.emex64-built" ]; then
+    rm -rf "$BUILD/zstd"
+    cp -R "$SRC/zstd" "$BUILD/zstd"
+    $MAKE -C "$BUILD/zstd/lib" -j "$JOBS" CC=$CC AR=$TARGET-ar UNAME=Linux PREFIX=/usr LIBDIR=/usr/lib libzstd libzstd.pc >/dev/null
+    $MAKE -C "$BUILD/zstd/programs" -j "$JOBS" CC=$CC AR=$TARGET-ar UNAME=Linux HAVE_ZLIB=0 HAVE_LZMA=0 HAVE_LZ4=0 zstd >/dev/null
+    touch "$BUILD/zstd/.emex64-built"
+fi
+if once zstd; then
+    $MAKE -C "$BUILD/zstd/lib" UNAME=Linux PREFIX=/usr LIBDIR=/usr/lib DESTDIR="$SYSROOT" \
+        install-shared install-includes install-pc >/dev/null
+    installed zstd
+fi
+install -m 755 "$BUILD/zstd/programs/zstd" "$SYSROOT/usr/bin/zstd"
+for l in unzstd zstdcat; do
+    ln -sf zstd "$SYSROOT/usr/bin/$l"
+done
+autotools libmd --
+GNUNAMES=$BUILD/gnu-names
+mkdir -p "$GNUNAMES"
+for p in tar patch; do
+    if command -v "g$p" >/dev/null 2>&1; then
+        printf '#!/bin/sh\nexec g%s "$@"\n' "$p" > "$GNUNAMES/$p"
+        chmod +x "$GNUNAMES/$p"
+    elif ! "$p" --version 2>/dev/null | grep -q "^GNU $p"; then
+        printf '#!/bin/sh\ncase "$1" in --version) echo "GNU %s, as on the emex64 system";; *) exec %s "$@";; esac\n' "$p" "$(command -v "$p")" > "$GNUNAMES/$p"
+        chmod +x "$GNUNAMES/$p"
+    else
+        rm -f "$GNUNAMES/$p"
+    fi
+done
+
+(PATH=$GNUNAMES:$PATH
+ export PATH
+ autotools dpkg "CPPFLAGS=-include stdlib.h" TAR=tar PATCH=patch -- \
+    --disable-nls --disable-dselect \
+    --disable-devel-docs --with-libz --with-liblzma --with-libzstd --without-libbz2 \
+    --without-libselinux --with-perllibdir=/usr/share/perl5)
+
+pkg kmod "$KMOD_VERSION"
+echo "== kmod $KMOD_VERSION"
+if [ ! -f "$BUILD/kmod/build.ninja" ]; then
+    "$MESON" setup "$BUILD/kmod" "$SRC/kmod" --cross-file "$CROSS" \
+        --prefix=/usr --libdir=lib --sbindir=bin --sysconfdir=/etc --buildtype=release \
+        -Dmanpages=false -Ddocs=false -Dbuild-tests=false -Dzstd=enabled -Dxz=enabled \
+        -Dzlib=enabled -Dopenssl=enabled -Dbashcompletiondir=no -Dfishcompletiondir=no \
+        -Dzshcompletiondir=no >/dev/null
+fi
+"$NINJA" -C "$BUILD/kmod" -j "$JOBS" >/dev/null
+stage kmod
+DESTDIR="$STAGE" "$MESON" install -C "$BUILD/kmod" --no-rebuild --quiet >/dev/null
+unstage kmod
+
+echo "== bzip2 $BZIP2_VERSION, lz4 $LZ4_VERSION, xxHash $XXHASH_VERSION, Berkeley DB $BDB_VERSION, APT $APT_VERSION"
+pkg bzip2 "$BZIP2_VERSION"
+if [ ! -f "$BUILD/bzip2/.emex64-built" ]; then
+    rm -rf "$BUILD/bzip2"
+    cp -R "$SRC/bzip2" "$BUILD/bzip2"
+    $MAKE -C "$BUILD/bzip2" -f Makefile-libbz2_so CC=$CC >/dev/null
+    touch "$BUILD/bzip2/.emex64-built"
+fi
+cmp -s "$SRC/bzip2/bzlib.h" "$SYSROOT/usr/include/bzlib.h" ||
+    install -m 644 "$SRC/bzip2/bzlib.h" "$SYSROOT/usr/include/bzlib.h"
+owns bzip2 usr/include/bzlib.h
+install -m 755 "$BUILD/bzip2/libbz2.so.$BZIP2_VERSION" "$SYSROOT/usr/lib/"
+for l in libbz2.so.1.0 libbz2.so.1 libbz2.so; do
+    ln -sf "libbz2.so.$BZIP2_VERSION" "$SYSROOT/usr/lib/$l"
+done
+install -m 755 "$BUILD/bzip2/bzip2-shared" "$SYSROOT/usr/bin/bzip2"
+for l in bunzip2 bzcat; do
+    ln -sf bzip2 "$SYSROOT/usr/bin/$l"
+done
+pkg lz4 "$LZ4_VERSION"
+if [ ! -f "$BUILD/lz4/.emex64-built" ]; then
+    rm -rf "$BUILD/lz4"
+    cp -R "$SRC/lz4" "$BUILD/lz4"
+    $MAKE -C "$BUILD/lz4/lib" -j "$JOBS" CC=$CC AR=$TARGET-ar TARGET_OS=Linux \
+        PREFIX=/usr LIBDIR=/usr/lib lib liblz4.pc >/dev/null
+    touch "$BUILD/lz4/.emex64-built"
+fi
+if once lz4; then
+    $MAKE -C "$BUILD/lz4/lib" CC=$CC AR=$TARGET-ar TARGET_OS=Linux PREFIX=/usr LIBDIR=/usr/lib \
+        DESTDIR="$SYSROOT" BUILD_STATIC=no install >/dev/null
+    installed lz4
+fi
+pkg xxhash "$XXHASH_VERSION"
+if [ ! -f "$BUILD/xxhash/.emex64-built" ]; then
+    rm -rf "$BUILD/xxhash"
+    cp -R "$SRC/xxhash" "$BUILD/xxhash"
+    $MAKE -C "$BUILD/xxhash" -j "$JOBS" CC=$CC AR=$TARGET-ar UNAME=Linux PREFIX=/usr \
+        LIBDIR=/usr/lib libxxhash libxxhash.pc >/dev/null
+    touch "$BUILD/xxhash/.emex64-built"
+fi
+if once xxhash; then
+    $MAKE -C "$BUILD/xxhash" CC=$CC AR=$TARGET-ar UNAME=Linux PREFIX=/usr LIBDIR=/usr/lib \
+        DESTDIR="$SYSROOT" install_libxxhash install_libxxhash.includes install_libxxhash.pc >/dev/null
+    installed xxhash
+fi
+pkg db "$BDB_VERSION"
+cp "$SRC/dpkg/build-aux/config.sub" "$SRC/dpkg/build-aux/config.guess" "$SRC/db/dist/"
+grep -q __atomic_compare_exchange_db "$SRC/db/src/dbinc/atomic.h" ||
+    perl -pi -e 's/__atomic_compare_exchange\b/__atomic_compare_exchange_db/g' \
+        "$SRC/db/src/dbinc/atomic.h"
+BDB_OPTS="--disable-static --enable-shared --disable-java --disable-tcl --disable-cxx
+          --with-mutex=POSIX/pthreads/library"
+BDB_SUM=$(echo "$SITE_SUM $XENV $XCONF $BDB_OPTS" | cksum | cut -d' ' -f1)
+if ! configured db "$BDB_SUM"; then
+    (cd "$BUILD/db" && env $XENV "CFLAGS=-O2 -std=gnu17 -fpermissive" \
+        "$SRC/db/dist/configure" $XCONF $BDB_OPTS) >/dev/null
+    echo "$BDB_SUM" > "$BUILD/db/.emex64-configured"
+fi
+$MAKE -C "$BUILD/db" -j "$JOBS" >/dev/null
+$MAKE -C "$BUILD/db" install_include install_lib DESTDIR="$SYSROOT" >/dev/null
+find "$SYSROOT/usr/lib" -name '*.la' -delete
+
+pkg apt "$APT_VERSION"
+if [ ! -f "$BUILD/apt/CMakeCache.txt" ]; then
+    "$CMAKE" -S "$SRC/apt" -B "$BUILD/apt" -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR=la64e \
+        -DCMAKE_C_COMPILER="$GCC_PREFIX/bin/$CC" -DCMAKE_CXX_COMPILER="$GCC_PREFIX/bin/$CXX" \
+        -DCMAKE_AR="$EMEX64_LLVM/llvm-ar" -DCMAKE_RANLIB="$EMEX64_LLVM/llvm-ranlib" \
+        -DCMAKE_STRIP="$EMEX64_LLVM/llvm-strip" \
+        -DCMAKE_FIND_ROOT_PATH="$SYSROOT" -DCMAKE_FIND_ROOT_PATH_MODE_PROGRAM=NEVER \
+        -DCMAKE_FIND_ROOT_PATH_MODE_LIBRARY=ONLY -DCMAKE_FIND_ROOT_PATH_MODE_INCLUDE=ONLY \
+        -DCMAKE_FIND_ROOT_PATH_MODE_PACKAGE=ONLY \
+        -DCMAKE_INSTALL_PREFIX=/usr -DCMAKE_INSTALL_SYSCONFDIR=/etc \
+        -DCMAKE_INSTALL_LOCALSTATEDIR=/var -DCMAKE_INSTALL_LIBDIR=lib \
+        -DCMAKE_INSTALL_LIBEXECDIR=lib \
+        -DTRIEHASH_EXECUTABLE="$SRC/triehash/triehash.pl" -DDPKG_DATADIR=/usr/share/dpkg \
+        -DCOMMON_ARCH=emex64e -DROOT_GROUP=root -DCURRENT_VENDOR=debian \
+        -DUSE_NLS=OFF -DWITH_DOC=OFF -DWITH_TESTS=OFF \
+        -DCMAKE_DISABLE_FIND_PACKAGE_Systemd=ON -DCMAKE_DISABLE_FIND_PACKAGE_Udev=ON \
+        -DCMAKE_DISABLE_FIND_PACKAGE_SECCOMP=ON >/dev/null
+fi
+"$CMAKE" --build "$BUILD/apt" -j "$JOBS" >/dev/null
+stage apt
+CMAKE_INSTALL_ALWAYS=1 DESTDIR="$STAGE" "$CMAKE" --install "$BUILD/apt" >/dev/null
+unstage apt
+
+echo "== GnuPG $GNUPG_VERSION (libgpg-error $LIBGPG_ERROR_VERSION, libgcrypt $LIBGCRYPT_VERSION, libassuan $LIBASSUAN_VERSION, libksba $LIBKSBA_VERSION, nPth $NPTH_VERSION)"
+GPGRT="GPGRT_CONFIG=$SYSROOT/usr/bin/gpgrt-config"
+autotools libgpg-error -- --disable-nls --disable-doc --disable-tests --disable-static
+autotools npth -- --disable-static
+autotools libgcrypt "$GPGRT" -- --disable-asm --disable-doc --disable-static
+autotools libassuan "$GPGRT" -- --disable-doc --disable-static
+autotools libksba "$GPGRT" -- --disable-doc --disable-static
+autotools gnupg "$GPGRT" -- --disable-nls --disable-doc --disable-gpgsm --disable-scdaemon \
+    --disable-dirmngr --disable-keyboxd --disable-tpm2d --disable-card-support \
+    --disable-ccid-driver --disable-wks-tools --disable-ldap --disable-sqlite \
+    --disable-ntbtls --disable-gnutls --disable-photo-viewers --without-readline

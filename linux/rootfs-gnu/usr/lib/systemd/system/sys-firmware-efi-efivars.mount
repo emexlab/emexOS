@@ -1,0 +1,14 @@
+[Unit]
+Description=UEFI variables
+DefaultDependencies=no
+ConditionPathExists=/sys/firmware/efi/efivars
+Before=sysinit.target
+
+[Mount]
+What=efivarfs
+Where=/sys/firmware/efi/efivars
+Type=efivarfs
+Options=nosuid,nodev,noexec
+
+[Install]
+WantedBy=sysinit.target

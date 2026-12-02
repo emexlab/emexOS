@@ -1,0 +1,5 @@
+HostKey /etc/ssh/ssh_host_ed25519_key
+PermitRootLogin no
+KbdInteractiveAuthentication no
+PrintMotd no
+Subsystem sftp /usr/lib/ssh/sftp-server

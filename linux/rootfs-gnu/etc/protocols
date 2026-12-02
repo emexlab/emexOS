@@ -1,0 +1,17 @@
+# the protocols programs look up by name (getprotobyname)
+ip	0	IP
+icmp	1	ICMP
+igmp	2	IGMP
+tcp	6	TCP
+udp	17	UDP
+ipv6	41	IPv6
+ipv6-route	43	IPv6-Route
+ipv6-frag	44	IPv6-Frag
+gre	47	GRE
+esp	50	IPSEC-ESP
+ah	51	IPSEC-AH
+ipv6-icmp	58	IPv6-ICMP
+ipv6-nonxt	59	IPv6-NoNxt
+ipv6-opts	60	IPv6-Opts
+sctp	132	SCTP
+udplite	136	UDPLite

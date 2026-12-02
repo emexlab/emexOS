@@ -1,0 +1,17 @@
+[Unit]
+Description=eth0 at 10.0.2.15
+BindsTo=sys-subsystem-net-devices-eth0.device
+After=sys-subsystem-net-devices-eth0.device
+Before=network.target
+Wants=network.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/ip link set eth0 up
+ExecStart=/usr/bin/ip addr replace 10.0.2.15/24 dev eth0
+ExecStart=/usr/bin/ip route replace default via 10.0.2.2 dev eth0
+ExecStop=/usr/bin/ip addr flush dev eth0
+
+[Install]
+WantedBy=sys-subsystem-net-devices-eth0.device

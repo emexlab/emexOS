@@ -1,0 +1,20 @@
+# login shells (bash -l, sh; zsh through /etc/zprofile)
+export PATH=/usr/local/bin:/usr/local/sbin:/usr/bin:/usr/sbin
+umask 022
+
+if [ "$(id -u)" = 0 ]; then
+	PS1='\u@\h:\w# '
+else
+	PS1='\[\033[01;32m\]\u@\h\[\033[00m\]:\[\033[01;34m\]\w\[\033[00m\]\$ '
+fi
+export PS1
+
+case $(tty) in
+/dev/ttyS*)
+	export TERM=xterm-256color ;;
+esac
+
+for f in /etc/profile.d/*.sh; do
+	[ -r "$f" ] && . "$f"
+done
+unset f

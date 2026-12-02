@@ -1,0 +1,13 @@
+[Unit]
+Description=Module dependencies for the running kernel
+Documentation=man:depmod(8)
+DefaultDependencies=no
+ConditionPathIsDirectory=/usr/lib/modules/%v
+ConditionPathExists=!/usr/lib/modules/%v/modules.dep
+Before=sysinit.target systemd-modules-load.service systemd-udevd.service
+After=systemd-remount-fs.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/depmod -a %v
+RemainAfterExit=yes

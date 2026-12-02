@@ -1,0 +1,13 @@
+[Unit]
+Description=Logins on the virtio consoles after the first
+Documentation=man:systemd-getty-generator(8)
+After=systemd-udevd.service
+Before=getty.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh /usr/lib/shira/consoles
+
+[Install]
+WantedBy=getty.target

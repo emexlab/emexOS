@@ -1,0 +1,18 @@
+bindkey -e
+HISTFILE=~/.zsh_history
+HISTSIZE=1000
+SAVEHIST=1000
+setopt append_history hist_ignore_dups
+PROMPT='%(!.%n@%m:%~# .%B%F{green}%n@%m%f%b:%B%F{blue}%~%f%b$ )'
+
+bindkey '\e[1~' beginning-of-line '\e[H' beginning-of-line '\eOH' beginning-of-line
+bindkey '\e[4~' end-of-line '\e[F' end-of-line '\eOF' end-of-line
+bindkey '\e[3~' delete-char
+
+if [ "${TERM:-}" = fbterm ]; then
+    export COLORTERM=fbterm
+fi
+
+if [ "${TERM:-}" = linux ] && [ ! -e "${XDG_CONFIG_HOME:-$HOME/.config}/fastfetch/config.jsonc" ]; then
+    alias fastfetch='fastfetch -c /etc/xdg/fastfetch/console.jsonc'
+fi
