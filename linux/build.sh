@@ -22,6 +22,14 @@ if [ -z "${JOBS:-}" ]; then
     JOBS=$(getconf _NPROCESSORS_ONLN 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)
 fi
 
+# host tools
+HOSTCC=${HOSTCC:-cc}
+CMAKE=${CMAKE:-cmake}
+MESON=${MESON:-meson}
+NINJA=${NINJA:-ninja}
+KEYMAP=${KEYMAP:-en}
+KERNEL_ARGS=${KERNEL_ARGS:-}
+
 # build location
 SRC=${SRC:-$HERE/src}
 BUILD=${BUILD:-$HERE/build-gnu}
