@@ -15,3 +15,5 @@ HOST_DIR=$HERE/host
 . "$HERE/VERSIONS"
 
 EMEX64_ISA_LEVEL=${EMEX64_ISA_LEVEL:-22}
+EMEX64_LLVM=$(cd "${EMEX64_LLVM:-$HERE/../EmexToolchain/llvm/install/bin}" && pwd)
+GCC_PREFIX=${GCC_PREFIX:-$HERE/../EmexToolchain/gcc/install}
