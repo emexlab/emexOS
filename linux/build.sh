@@ -568,3 +568,16 @@ if [ ! -f "$SYSROOT/usr/lib/libc.so.6" ] || ! grep -q "	glibc	" "$MANIFESTS/owne
 fi
 
 pkg libgcc "$(ls "$GCC_PREFIX/lib/gcc/$TARGET" 2>/dev/null | head -1)"
+
+# GCC stage 2
+if [ ! -x "$GCC_PREFIX/bin/$TARGET-g++" ] ||
+   [ "$(cat "$BUILD/.gcc-stage2" 2>/dev/null)" != "$GCC_SUM" ]; then
+    echo "== GCC (stage 2)"
+    env $GCC_ENV STAGE=2 "$HERE/../EmexToolchain/gcc/build.sh" --no-fetch
+    echo "$GCC_SUM" > "$BUILD/.gcc-stage2"
+fi
+for l in libgcc_s.so libgcc_s.so.1 libstdc++.so libstdc++.so.6 libatomic.so libatomic.so.1; do
+    for d in "$GCC_PREFIX/$TARGET/lib" "$GCC_PREFIX/$TARGET/lib64"; do
+        [ -e "$d/$l" ] && cp -P "$d/$l"* "$SYSROOT/usr/lib/" 2>/dev/null || true
+    done
+done
