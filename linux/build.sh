@@ -1042,7 +1042,456 @@ autotools npth -- --disable-static
 autotools libgcrypt "$GPGRT" -- --disable-asm --disable-doc --disable-static
 autotools libassuan "$GPGRT" -- --disable-doc --disable-static
 autotools libksba "$GPGRT" -- --disable-doc --disable-static
-autotools gnupg "$GPGRT" -- --disable-nls --disable-doc --disable-gpgsm --disable-scdaemon \
-    --disable-dirmngr --disable-keyboxd --disable-tpm2d --disable-card-support \
-    --disable-ccid-driver --disable-wks-tools --disable-ldap --disable-sqlite \
-    --disable-ntbtls --disable-gnutls --disable-photo-viewers --without-readline
+autotools gnupg "$GPGRT" -- --disable-nls --disable-doc --disable-tests \
+    --disable-gpgsm --disable-scdaemon --disable-dirmngr --disable-keyboxd \
+    --disable-tpm2d --disable-card-support --disable-ccid-driver \
+    --disable-wks-tools --disable-ldap --disable-sqlite \
+    --disable-ntbtls --disable-gnutls --disable-photo-viewers \
+    --without-readline
+
+echo "== nano $NANO_VERSION, htop $HTOP_VERSION, zsh $ZSH_VERSION, 2048, fastfetch $FASTFETCH_VERSION"
+autotools nano -- --disable-nls --disable-libmagic --enable-utf8
+autotools dialog NCURSES_CONFIG=none -- --with-ncursesw --disable-nls --disable-rpath-hack
+# libedit: the line editor of lldb's prompt (history, the arrow keys, tab)
+autotools libedit -- --disable-static --disable-examples --enable-widec
+mkdir -p "$SYSROOT/usr/share/nano"
+cp "$HERE/../EmexToolchain/emex64.nanorc" "$SYSROOT/usr/share/nano/"
+
+autotools htop -- --enable-unicode --disable-sensors --enable-capabilities --disable-delayacct --disable-hwloc --disable-unwind
+autotools zsh "CFLAGS=-O2 -std=gnu17 -fpermissive" -- --enable-etcdir=/etc --with-tcsetpgrp --with-term-lib=ncursesw --enable-multibyte --disable-gdbm --disable-pcre --disable-cap
+
+pkg 2048 "${GAME2048_VERSION#v}"
+mkdir -p "$BUILD/2048"
+$CC -O2 -std=c99 -o "$SYSROOT/usr/bin/2048" "$SRC/2048/2048.c"
+pkg fastfetch "$FASTFETCH_VERSION"
+grep -q '"hyfetch"' "$SRC/fastfetch/src/detection/terminalshell/terminalshell_linux.c" ||
+    perl -0pi -e 's/(ffStrbufEqualS\(&result->processName, "flashfetch"\) \|\|)/$1\n                ffStrbufEqualS(&result->processName, "hyfetch") ||/' \
+        "$SRC/fastfetch/src/detection/terminalshell/terminalshell_linux.c"
+if [ ! -f "$BUILD/fastfetch/CMakeCache.txt" ]; then
+    FFOPTS=
+    for o in $(sed -n 's/^ *\(cmake_dependent_\)\{0,1\}option(\(ENABLE_[A-Z0-9_]*\).*/\2/p' \
+               "$SRC/fastfetch/CMakeLists.txt"); do
+        case $o in
+        ENABLE_THREADS|ENABLE_WORDEXP|ENABLE_WCWIDTH) FFOPTS="$FFOPTS -D$o=ON" ;;
+        *) FFOPTS="$FFOPTS -D$o=OFF" ;;
+        esac
+    done
+    "$CMAKE" -S "$SRC/fastfetch" -B "$BUILD/fastfetch" -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR=la64e \
+        -DCMAKE_C_COMPILER="$GCC_PREFIX/bin/$CC" -DCMAKE_AR="$EMEX64_LLVM/llvm-ar" \
+        -DCMAKE_RANLIB="$EMEX64_LLVM/llvm-ranlib" -DCMAKE_STRIP="$EMEX64_LLVM/llvm-strip" \
+        -DCMAKE_FIND_ROOT_PATH="$SYSROOT" -DCMAKE_FIND_ROOT_PATH_MODE_PROGRAM=NEVER \
+        -DCMAKE_FIND_ROOT_PATH_MODE_LIBRARY=ONLY -DCMAKE_FIND_ROOT_PATH_MODE_INCLUDE=ONLY \
+        -DCMAKE_FIND_ROOT_PATH_MODE_PACKAGE=ONLY \
+        -DBUILD_FLASHFETCH=OFF -DBUILD_TESTS=OFF -DSET_TWEAK=OFF \
+        -DINSTALL_LICENSE=OFF $FFOPTS >/dev/null
+fi
+"$CMAKE" --build "$BUILD/fastfetch" -j "$JOBS" --target fastfetch >/dev/null
+cp "$BUILD/fastfetch/fastfetch" "$SYSROOT/usr/bin/fastfetch"
+
+pkg_close
+
+# llvm later (placeholder)
+# gcc later (placeholder)
+
+# other packages with recipes
+recipe_order() {
+    for recipe in "$HERE"/packages/*/recipe; do
+        [ -f "$recipe" ] || continue
+        name=$(basename "$(dirname "$recipe")")
+        echo "$name $name"
+        for need in $(sed -n 's/^needs="\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' "$recipe"); do
+            [ -f "$HERE/packages/$need/recipe" ] && echo "$need $name"
+        done
+    done | tsort
+}
+for name in $(recipe_order); do
+    recipe=$HERE/packages/$name/recipe
+    version=0
+    needs=
+    fetch() { :; }
+    build() { :; }
+    . "$recipe"
+    echo "== $name $version"
+    fetch
+    if [ -d "$SRC/$name" ]; then
+        for f in $(find -H "$SRC/$name" -maxdepth 3 -name config.sub); do
+            if ! grep -q 'cpu-\$vendor in' "$f" && [ -f "$SRC/automake/lib/config.sub" ]; then
+                cp "$SRC/automake/lib/config.sub" "$f"
+                if [ -f "$(dirname "$f")/config.guess" ]; then
+                    cp "$SRC/automake/lib/config.guess" "$(dirname "$f")/config.guess"
+                fi
+            fi
+            la64_config_sub "$f"
+        done
+    fi
+    pkg "$name" "$version"
+    set +e
+    (set -e; PKG_VERSION=$version; build) > "$BUILD/$name.log" 2>&1
+    status=$?
+    set -e
+    pkg_close
+    if [ $status != 0 ]; then
+        echo "== $name did not build: $BUILD/$name.log" >&2
+        awk -F'\t' -v pkg="$name" '$2 != pkg' "$MANIFESTS/owners" > "$MANIFESTS/owners.new"
+        mv "$MANIFESTS/owners.new" "$MANIFESTS/owners"
+    fi
+done
+
+echo "== Linux $LINUX_VERSION"
+VTKEYMAP=$SRC/linux/drivers/tty/vt/defkeymap.c_shipped
+if [ "$KEYMAP" = de ]; then
+    cmp -s "$HERE/keymaps/defkeymap-de.c" "$VTKEYMAP" ||
+        cp "$HERE/keymaps/defkeymap-de.c" "$VTKEYMAP"
+else
+    (cd "$SRC/linux" && git checkout -- drivers/tty/vt/defkeymap.c_shipped)
+fi
+"$SRC/linux/scripts/config" --file "$BUILD/linux/.config" \
+    --enable BLK_DEV_INITRD \
+    --enable RD_GZIP \
+    --set-str INITRAMFS_SOURCE "" \
+    --set-str CMDLINE "root=PARTLABEL=emex64-root rootfstype=ext4 rootwait rw${KERNEL_ARGS:+ $KERNEL_ARGS}"
+kmake olddefconfig >/dev/null
+for option in BLK_DEV_INITRD RD_GZIP; do
+    grep -qx "CONFIG_${option}=y" "$BUILD/linux/.config" || {
+        echo "Linux configuration did not enable CONFIG_${option}" >&2
+        exit 1
+    }
+done
+kmake -j "$JOBS" vmlinux modules >/dev/null
+kmake Image >/dev/null
+KERNEL_RELEASE=$(cat "$BUILD/linux/include/config/kernel.release")
+LINUX_PACKAGE_VERSION=${LINUX_VERSION#v}${LINUX_LOCALVERSION:-}
+KIMAGE=linux-image-$KERNEL_RELEASE
+KPKG=$BUILD/linux-image
+rm -rf "$KPKG"
+mkdir -p "$KPKG/DEBIAN" "$KPKG/boot" "$KPKG/usr"
+cp "$BUILD/linux/arch/emex64/boot/Image" "$KPKG/boot/vmlinuz-$KERNEL_RELEASE"
+cp "$BUILD/linux/System.map" "$KPKG/boot/System.map-$KERNEL_RELEASE"
+cp "$BUILD/linux/.config" "$KPKG/boot/config-$KERNEL_RELEASE"
+kmake INSTALL_MOD_PATH="$KPKG/usr" INSTALL_MOD_STRIP=1 DEPMOD=true modules_install >/dev/null
+cat > "$KPKG/DEBIAN/control" <<EOF
+Package: $KIMAGE
+Version: $LINUX_PACKAGE_VERSION
+Architecture: emex64e
+Maintainer: emexLabs <apt@emexlabs.org>
+Section: kernel
+Priority: optional
+Provides: linux-image
+Depends: kmod
+$ISA_PRE_DEPENDS
+Description: Linux $KERNEL_RELEASE for emex64
+ The kernel (/boot/vmlinuz-$KERNEL_RELEASE, a UEFI application) and its
+ modules. It runs after the next reboot; the kernel that was installed
+ before stays, GRUB's menu has it under the advanced options.
+EOF
+KERNEL_DEPMOD_LISTS="modules.alias modules.alias.bin modules.builtin.alias.bin modules.builtin.bin modules.dep modules.dep.bin modules.devname modules.softdep modules.symbols modules.symbols.bin modules.weakdep"
+kernel_script() {
+    sed -e "s|@RELEASE@|$KERNEL_RELEASE|g" -e "s|@LISTS@|$KERNEL_DEPMOD_LISTS|g" > "$KPKG/DEBIAN/$1"
+    chmod 755 "$KPKG/DEBIAN/$1"
+}
+kernel_script postinst <<'EOF'
+#!/bin/sh
+set -e
+release=@RELEASE@
+image=/boot/vmlinuz-$release
+
+# what other packages want done when a kernel comes: their scripts in
+# /etc/kernel/postinst.d (update-grub is one), each with the kernel's
+# release and its file
+run_hooks() {
+    [ -d "$1" ] || return 0
+    for hook in "$1"/*; do
+        if [ -f "$hook" ] && [ -x "$hook" ]; then
+            "$hook" "$release" "$image"
+        fi
+    done
+}
+
+if [ "$1" = configure ]; then
+    if command -v depmod >/dev/null 2>&1; then
+        depmod -a "$release"
+    fi
+    for old in /usr/lib/modules/*; do
+        [ -d "$old" ] && [ "$old" != "/usr/lib/modules/$release" ] || continue
+        [ -e "$old/kernel" ] || [ -e "$old/modules.order" ] && continue
+        for list in @LISTS@; do
+            rm -f "$old/$list"
+        done
+        rmdir "$old" 2>/dev/null || true
+    done
+
+    # /vmlinuz is the kernel that was installed last, /vmlinuz.old the one before
+    current=$(readlink /vmlinuz 2>/dev/null || true)
+    if [ "$current" != "boot/vmlinuz-$release" ]; then
+        if [ -n "$current" ] && [ -e "/$current" ]; then
+            ln -sfn "$current" /vmlinuz.old
+        fi
+        ln -sfn "boot/vmlinuz-$release" /vmlinuz
+    fi
+
+    run_hooks /etc/kernel/postinst.d
+
+    if [ "$(uname -r)" != "$release" ]; then
+        echo "Linux $release is installed: it runs after the next reboot"
+    fi
+fi
+exit 0
+EOF
+kernel_script prerm <<'EOF'
+#!/bin/sh
+set -e
+for list in @LISTS@; do
+    rm -f "/usr/lib/modules/@RELEASE@/$list"
+done
+exit 0
+EOF
+kernel_script postrm <<'EOF'
+#!/bin/sh
+set -e
+release=@RELEASE@
+image=/boot/vmlinuz-$release
+
+run_hooks() {
+    [ -d "$1" ] || return 0
+    for hook in "$1"/*; do
+        if [ -f "$hook" ] && [ -x "$hook" ]; then
+            "$hook" "$release" "$image"
+        fi
+    done
+}
+
+if [ "$1" = remove ]; then
+    # the links in / go on to a kernel that is still there
+    if [ "$(readlink /vmlinuz.old 2>/dev/null || true)" = "boot/vmlinuz-$release" ]; then
+        rm -f /vmlinuz.old
+    fi
+    if [ "$(readlink /vmlinuz 2>/dev/null || true)" = "boot/vmlinuz-$release" ]; then
+        rm -f /vmlinuz
+        old=$(readlink /vmlinuz.old 2>/dev/null || true)
+        if [ -n "$old" ] && [ -e "/$old" ]; then
+            mv /vmlinuz.old /vmlinuz
+        else
+            rm -f /vmlinuz.old
+            newest=$(ls /boot/vmlinuz-* 2>/dev/null | sort -V | tail -n 1)
+            if [ -n "$newest" ]; then
+                ln -sfn "${newest#/}" /vmlinuz
+            fi
+        fi
+    fi
+
+    run_hooks /etc/kernel/postrm.d
+fi
+exit 0
+EOF
+mkdir -p "$HERE/debs"
+rm -f "$HERE"/debs/linux-image-*.deb "$HERE"/debs/linux-lts_*.deb
+"$PYTHON" "$HERE/host/mkdeb.py" "$KPKG" "$HERE/debs/${KIMAGE}_${LINUX_PACKAGE_VERSION}_emex64e.deb"
+KMETA=$BUILD/linux-image-meta
+rm -rf "$KMETA"
+mkdir -p "$KMETA/DEBIAN"
+cat > "$KMETA/DEBIAN/control" <<EOF
+Package: linux-image-emex64
+Version: $LINUX_PACKAGE_VERSION
+Architecture: emex64e
+Maintainer: emexLabs <apt@emexlabs.org>
+Section: kernel
+Priority: optional
+Depends: $KIMAGE (= $LINUX_PACKAGE_VERSION)
+Description: Linux for emex64 (the newest kernel)
+ Nothing is in this package: it depends on the newest kernel for emex64,
+ so that an upgrade installs it.
+EOF
+"$PYTHON" "$HERE/host/mkdeb.py" "$KMETA" "$HERE/debs/linux-image-emex64_${LINUX_PACKAGE_VERSION}_emex64e.deb"
+KDBG=$BUILD/linux-image-dbg
+rm -rf "$KDBG"
+mkdir -p "$KDBG/DEBIAN" "$KDBG/usr/lib/debug/boot"
+cp "$BUILD/linux/vmlinux" "$KDBG/usr/lib/debug/boot/vmlinux-$KERNEL_RELEASE"
+cat > "$KDBG/DEBIAN/control" <<EOF
+Package: $KIMAGE-dbg
+Version: $LINUX_PACKAGE_VERSION
+Architecture: emex64e
+Maintainer: emexLabs <apt@emexlabs.org>
+Section: debug
+Priority: optional
+Description: Linux $KERNEL_RELEASE for emex64, with its symbols
+ vmlinux, the kernel before its symbols were taken out
+ (/usr/lib/debug/boot/vmlinux-$KERNEL_RELEASE): what a debugger wants,
+ and what the addresses of an oops are looked up in.
+EOF
+"$PYTHON" "$HERE/host/mkdeb.py" "$KDBG" "$HERE/debs/${KIMAGE}-dbg_${LINUX_PACKAGE_VERSION}_emex64e.deb"
+
+# rootfs
+echo "== root file system"
+ROOT=$BUILD/rootfs
+rm -rf "$ROOT"
+mkdir -p "$ROOT"
+(cd "$SYSROOT" && tar cf - --exclude='*.la' --exclude=./usr/share/man \
+    --exclude=./usr/share/info --exclude=./usr/share/doc \
+    --exclude=./usr/share/gtk-doc --exclude=./usr/share/locale .) | (cd "$ROOT" && tar xf -)
+find "$ROOT/usr/share/i18n/charmaps" -type f ! -name UTF-8.gz -exec rm -f {} +
+mkdir -p "$ROOT/usr/lib/locale"
+find "$ROOT/usr" -type f \( -perm -u+x -o -name '*.so*' \) | while read -r f; do
+    if [ "$(head -c 4 "$f" | od -An -c | tr -d ' ')" = 177ELF ]; then
+        "$EMEX64_LLVM/llvm-strip" --strip-unneeded "$f" 2>/dev/null || true
+    fi
+done
+(cd "$HERE/rootfs-gnu" && tar cf - --exclude '*etc/os-release' .) | (cd "$ROOT" && tar xf -)
+(cd "$HERE/rootfs-gnu" && find . -mindepth 1) | while read -r p; do
+    if [ -L "$ROOT/$p" ] || [ ! -e "$ROOT/$p" ]; then
+        continue
+    elif [ -d "$ROOT/$p" ]; then
+        chmod 755 "$ROOT/$p"
+    else
+        case $p in
+        ./usr/bin/*|./usr/sbin/*|./usr/libexec/*) chmod 755 "$ROOT/$p" ;;
+        *) chmod 644 "$ROOT/$p" ;;
+        esac
+    fi
+done
+(cd "$KPKG" && tar cf - --exclude=./DEBIAN .) | (cd "$ROOT" && tar xf -)
+mkdir -p "$ROOT/etc/systemd/system/sysinit.target.wants"
+ln -sf /usr/lib/systemd/system/emex64-depmod.service \
+    "$ROOT/etc/systemd/system/sysinit.target.wants/emex64-depmod.service"
+ln -sf /usr/lib/systemd/system/sys-firmware-efi-efivars.mount \
+    "$ROOT/etc/systemd/system/sysinit.target.wants/sys-firmware-efi-efivars.mount"
+mkdir -p "$ROOT/boot/efi"
+mkdir -p "$ROOT/proc" "$ROOT/sys" "$ROOT/dev" "$ROOT/run" "$ROOT/tmp" "$ROOT/root" \
+    "$ROOT/mnt" "$ROOT/var" "$ROOT/home" "$ROOT/usr/local/bin"
+chmod 1777 "$ROOT/tmp"
+chmod 700 "$ROOT/root"
+rm -rf "$ROOT/var/run" "$ROOT/var/lock"
+ln -s ../run "$ROOT/var/run"
+ln -s ../run/lock "$ROOT/var/lock"
+if [ -d "$ROOT/usr/sbin" ] && [ ! -L "$ROOT/usr/sbin" ]; then
+    for f in "$ROOT/usr/sbin"/* "$ROOT/usr/sbin"/.[!.]*; do
+        [ -e "$f" ] || [ -L "$f" ] || continue
+        b=$ROOT/usr/bin/$(basename "$f")
+        [ -e "$b" ] || [ -L "$b" ] || mv "$f" "$b"
+    done
+    rm -rf "$ROOT/usr/sbin"
+    ln -s bin "$ROOT/usr/sbin"
+fi
+chmod 600 "$ROOT/etc/shadow" "$ROOT/etc/gshadow"
+: > "$ROOT/etc/machine-id"
+ln -sf ../usr/lib/os-release "$ROOT/etc/os-release"
+case $KEYMAP in
+de) echo "KEYMAP=de-latin1-nodeadkeys" > "$ROOT/etc/vconsole.conf" ;;
+*) echo "KEYMAP=$KEYMAP" > "$ROOT/etc/vconsole.conf" ;;
+esac
+ln -sf ../lib/systemd/systemd "$ROOT/usr/sbin/init"
+mkdir -p "$ROOT/etc/systemd/system/getty.target.wants"
+mkdir -p "$ROOT/etc/systemd/system/serial-getty@.service.d"
+cat > "$ROOT/etc/systemd/system/serial-getty@.service.d/term.conf" <<'EOF'
+[Service]
+Environment=TERM=xterm-256color
+EOF
+ln -sf /usr/lib/systemd/system/getty@.service \
+    "$ROOT/etc/systemd/system/getty.target.wants/getty@tty1.service"
+ln -sf /usr/lib/systemd/system/multi-user.target "$ROOT/etc/systemd/system/default.target"
+mkdir -p "$ROOT/etc/systemd/system/multi-user.target.wants" "$ROOT/etc/systemd/system/sockets.target.wants" \
+    "$ROOT/etc/systemd/system/sysinit.target.wants" "$ROOT/etc/systemd/network" "$ROOT/var/empty"
+rm -f "$ROOT/etc/systemd/system/sys-subsystem-net-devices-eth0.device.wants/emex64-network.service" \
+    "$ROOT/etc/systemd/system/multi-user.target.wants/emex64-network.service"
+rmdir "$ROOT/etc/systemd/system/sys-subsystem-net-devices-eth0.device.wants" 2>/dev/null || true
+ln -sf /usr/lib/systemd/system/systemd-networkd.service \
+    "$ROOT/etc/systemd/system/multi-user.target.wants/systemd-networkd.service"
+ln -sf /usr/lib/systemd/system/systemd-networkd.service \
+    "$ROOT/etc/systemd/system/dbus-org.freedesktop.network1.service"
+ln -sf /usr/lib/systemd/system/systemd-networkd.socket \
+    "$ROOT/etc/systemd/system/sockets.target.wants/systemd-networkd.socket"
+ln -sf /usr/lib/systemd/system/systemd-networkd-varlink.socket \
+    "$ROOT/etc/systemd/system/sockets.target.wants/systemd-networkd-varlink.socket"
+ln -sf /usr/lib/systemd/system/systemd-network-generator.service \
+    "$ROOT/etc/systemd/system/sysinit.target.wants/systemd-network-generator.service"
+ln -sf /dev/null "$ROOT/etc/systemd/network/99-default.link"
+ln -sf /usr/lib/systemd/system/systemd-timesyncd.service \
+    "$ROOT/etc/systemd/system/sysinit.target.wants/systemd-timesyncd.service"
+chmod 755 "$ROOT/var/empty"
+mkdir -p "$ROOT/var/lib/dpkg/info" "$ROOT/var/lib/dpkg/updates" "$ROOT/var/lib/dpkg/triggers" \
+    "$ROOT/var/lib/dpkg/alternatives" "$ROOT/etc/dpkg/dpkg.cfg.d"
+: > "$ROOT/var/lib/dpkg/available"
+: > "$ROOT/var/lib/dpkg/info/emex64-base.list"
+cat > "$ROOT/var/lib/dpkg/status" <<EOF
+Package: emex64-base
+Essential: yes
+Status: install ok installed
+Priority: required
+Section: admin
+Installed-Size: $(( $(du -sk "$ROOT" | cut -f1) ))
+Maintainer: Emex Labs <emexlabs.org>
+Architecture: emex64e
+Version: $(cat "$BUILD/linux/include/config/kernel.release")
+Provides: libc6 (= $GLIBC_VERSION), libc-bin (= $GLIBC_VERSION), libgcc-s1, libstdc++6,
+ libssl3 (= $OPENSSL_VERSION), libssl3t64 (= $OPENSSL_VERSION), openssl (= $OPENSSL_VERSION),
+ zlib1g (= 1:$ZLIB_VERSION), libzstd1 (= $ZSTD_VERSION), zstd (= $ZSTD_VERSION),
+ liblzma5 (= $XZ_VERSION), xz-utils (= $XZ_VERSION), libbz2-1.0 (= $BZIP2_VERSION),
+ bzip2 (= $BZIP2_VERSION), liblz4-1 (= $LZ4_VERSION), libxxhash0 (= $XXHASH_VERSION),
+ libdb5.3t64 (= $BDB_VERSION), libmd0 (= $LIBMD_VERSION),
+ libncursesw6 (= $NCURSES_VERSION), libtinfo6 (= $NCURSES_VERSION), ncurses-base,
+ libsystemd0 (= $SYSTEMD_VERSION), libudev1 (= $SYSTEMD_VERSION), systemd (= $SYSTEMD_VERSION),
+ systemd-sysv, udev (= $SYSTEMD_VERSION), dbus (= $DBUS_VERSION), libdbus-1-3 (= $DBUS_VERSION),
+ libexpat1 (= $EXPAT_VERSION), libcap2 (= 1:$LIBCAP_VERSION), libcrypt1 (= 1:$LIBXCRYPT_VERSION),
+ libblkid1 (= $UTIL_LINUX_VERSION), libmount1 (= $UTIL_LINUX_VERSION),
+ libuuid1 (= $UTIL_LINUX_VERSION), libsmartcols1 (= $UTIL_LINUX_VERSION),
+ libfdisk1 (= $UTIL_LINUX_VERSION), util-linux (= $UTIL_LINUX_VERSION), mount (= $UTIL_LINUX_VERSION),
+ bash (= $GNU_BASH_VERSION), coreutils (= $COREUTILS_VERSION), findutils (= $FINDUTILS_VERSION),
+ grep (= $GREP_VERSION), sed (= $SED_VERSION), diffutils (= $DIFFUTILS_VERSION),
+ gzip (= $GZIP_VERSION), tar (= $TAR_VERSION), less (= $LESS_VERSION),
+ login, passwd (= 1:$SHADOW_VERSION), sudo (= $SUDO_VERSION), procps (= 2:$PROCPS_VERSION), kbd (= $KBD_VERSION),
+ iproute2 (= $IPROUTE2_VERSION), e2fsprogs (= $E2FSPROGS_VERSION), kmod (= $KMOD_VERSION),
+ libkmod2 (= $KMOD_VERSION), openssh-client (= 1:$OPENSSH_VERSION),
+ openssh-server (= 1:$OPENSSH_VERSION), curl (= $CURL_VERSION), libcurl4t64 (= $CURL_VERSION),
+ wget (= $WGET_VERSION), inetutils-telnet (= 2:$INETUTILS_VERSION), ca-certificates,
+ nano (= $NANO_VERSION), zsh (= $ZSH_VERSION), htop (= $HTOP_VERSION),
+ dpkg (= $DPKG_VERSION), apt (= $APT_VERSION), libapt-pkg7.0 (= $APT_VERSION),
+ apt-utils (= $APT_VERSION)
+Description: the emex64 base system
+ Everything linux/build.sh put on the root file system: glibc, systemd,
+ the GNU tools, OpenSSH, dpkg, APT and the rest. Packages from the
+ repository depend on what it provides.
+
+EOF
+{
+    sed -n '/^Package:/p' "$KPKG/DEBIAN/control"
+    echo "Status: install ok installed"
+    sed -n '/^Package:/!{/^Description:/,$!p}' "$KPKG/DEBIAN/control"
+    echo "Installed-Size: $(du -sk "$KPKG/boot" "$KPKG/usr" | awk '{ n += $1 } END { print n }')"
+    sed -n '/^Description:/,$p' "$KPKG/DEBIAN/control"
+    echo
+} >> "$ROOT/var/lib/dpkg/status"
+(echo /.; cd "$KPKG" && find ./boot ./usr | sed 's|^\.||' | LC_ALL=C sort) \
+    > "$ROOT/var/lib/dpkg/info/$KIMAGE.list"
+for script in postinst prerm postrm; do
+    cp "$KPKG/DEBIAN/$script" "$ROOT/var/lib/dpkg/info/$KIMAGE.$script"
+    chmod 755 "$ROOT/var/lib/dpkg/info/$KIMAGE.$script"
+done
+mkdir -p "$ROOT/var/lib/apt/lists/partial" "$ROOT/var/lib/apt/mirrors/partial" \
+    "$ROOT/var/lib/apt/periodic" "$ROOT/var/cache/apt/archives/partial" "$ROOT/var/log/apt" \
+    "$ROOT/etc/apt/apt.conf.d" "$ROOT/etc/apt/preferences.d" "$ROOT/etc/apt/sources.list.d" \
+    "$ROOT/etc/apt/trusted.gpg.d" "$ROOT/etc/apt/auth.conf.d" "$ROOT/etc/apt/keyrings"
+if [ -s "$ROOT/etc/apt/keyrings/emexlabs.gpg" ]; then
+    APT_TRUST="Signed-By: /etc/apt/keyrings/emexlabs.gpg"
+else
+    APT_TRUST="Trusted: yes"
+    echo "no rootfs-gnu/etc/apt/keyrings/emexlabs.gpg: emexlabs.org/apt is used without checking its signature"
+fi
+cat > "$ROOT/etc/apt/sources.list.d/emexlabs.sources" <<EOF
+# emexLabs: packages for emex64e (apt takes the ones for this
+# architecture out of the repository's Packages)
+Types: deb
+URIs: https://emexlabs.org/apt/
+Suites: ./
+$APT_TRUST
+EOF
+rm -rf "$ROOT/usr/lib/udev/hwdb.d" "$ROOT/usr/lib/udev/hwdb.bin" "$ROOT/etc/udev/hwdb.bin"
+ln -sf /dev/null "$ROOT/etc/systemd/system/systemd-hwdb-update.service"
+rm -f "$ROOT/etc/sudoers.dist"
+mkdir -p "$ROOT/etc/sudoers.d"
+chmod 440 "$ROOT/etc/sudoers" "$ROOT/etc/sudoers.d"/* 2>/dev/null || true
+chmod 750 "$ROOT/etc/sudoers.d"
+for p in usr/bin/passwd usr/bin/su usr/bin/chsh usr/bin/chfn usr/bin/newgrp \
+         usr/bin/gpasswd usr/bin/sudo usr/bin/mount usr/bin/umount usr/bin/ping usr/bin/ping6 \
+         usr/bin/traceroute; do
+    [ -f "$ROOT/$p" ] && chmod 4755 "$ROOT/$p"
+done
