@@ -9,6 +9,12 @@ for n in 65536 10240 4096; do
     fi
 done
 
+# getting mode
+fetch=1
+[ "${1:-}" = "--no-fetch" ] && fetch=0
+FETCH=
+[ $fetch = 0 ] && FETCH=--no-fetch
+
 # getting versions
 HERE=$(cd "$(dirname "$0")" && pwd)
 HOST_DIR=$HERE/host
@@ -27,9 +33,310 @@ HOSTCC=${HOSTCC:-cc}
 CMAKE=${CMAKE:-cmake}
 MESON=${MESON:-meson}
 NINJA=${NINJA:-ninja}
-KEYMAP=${KEYMAP:-en}
+KEYMAP=${KEYMAP:-us}
 KERNEL_ARGS=${KERNEL_ARGS:-}
 
 # build location
 SRC=${SRC:-$HERE/src}
 BUILD=${BUILD:-$HERE/build-gnu}
+
+# dependency checks (the boring part...)
+if [ "$(uname -s)" = Darwin ]; then
+    BREW=$(brew --prefix 2>/dev/null || echo /opt/homebrew)
+    for p in make gnu-sed findutils coreutils grep gawk bison flex ncurses e2fsprogs; do
+        d=$BREW/opt/$p/libexec/gnubin
+        case $p in
+        ncurses|bison|flex) d=$BREW/opt/$p/bin ;;
+        gawk) d=$BREW/opt/$p/bin ;;
+        e2fsprogs) d=$BREW/opt/$p/sbin ;;
+        esac
+        if [ ! -d "$d" ]; then
+            echo "on macOS build.sh needs these from Homebrew:" >&2
+            echo "    brew install make gnu-sed findutils coreutils grep gawk bison flex ncurses e2fsprogs meson ninja gperf pkgconf cmake" >&2
+            exit 1
+        fi
+        PATH=$d:$PATH
+    done
+    export PATH
+fi
+
+if [ "$(uname -s)" = Darwin ]; then
+    for p in m4 gettext automake autoconf; do
+        [ -d "$BREW/opt/$p/bin" ] && PATH=$BREW/opt/$p/bin:$PATH
+    done
+    [ -d "$BREW/opt/libtool/libexec/gnubin" ] && PATH=$BREW/opt/libtool/libexec/gnubin:$PATH
+    export PATH
+fi
+
+PATH=$PATH:/sbin:/usr/sbin
+for t in autoreconf libtoolize autopoint perl; do
+    command -v "$t" >/dev/null 2>&1 ||
+        { echo "build.sh needs $t (on macOS: brew install autoconf automake libtool gettext)" >&2; exit 1; }
+done
+for t in mke2fs debugfs pkg-config gawk bison gperf "$MESON" "$NINJA"; do
+    command -v "$t" >/dev/null 2>&1 || { echo "build.sh needs $t" >&2; exit 1; }
+done
+
+TARGET=emex64e-linux-gnu    # has pac
+HOST=$TARGET
+
+GCC_SUM=$(find "$HERE/../EmexToolchain/gcc/overlay" "$HERE/../EmexToolchain/gcc/patches" "$HERE/../EmexToolchain/gcc/build.sh" -type f | LC_ALL=C sort | while read -r f; do cat "$f"; done | cksum | cut -d' ' -f1)
+
+PYTHON=
+for p in "${PYTHON3:-}" $(which -a python3 2>/dev/null) /usr/bin/python3 \
+         /opt/homebrew/bin/python3 /usr/local/bin/python3; do
+    [ -n "$p" ] && [ -x "$p" ] || continue
+    if "$p" -c 'import jinja2' 2>/dev/null; then PYTHON=$p; break; fi
+done
+[ -n "$PYTHON" ] || { echo "build.sh needs a python3 with jinja2 (pip3 install jinja2) for systemd." >&2; exit 1; }
+
+gnu_make4() {
+    command -v "$1" >/dev/null 2>&1 && "$1" --version 2>/dev/null | head -1 | grep -Eq 'GNU Make ([4-9]|[1-9][0-9])\.'
+}
+
+if [ -z "${MAKE:-}" ] || ! gnu_make4 "$MAKE"; then
+    MAKE=
+    for m in gmake make; do
+        if gnu_make4 $m; then MAKE=$m; break; fi
+    done
+fi
+[ -n "$MAKE" ] || { echo "build.sh needs GNU Make 4.0 or newer (on macOS: brew install make)" >&2; exit 1; }
+
+# the actual building process
+
+detach_glibc_volume() {
+    mount | grep -q " on $BUILD/glibc-volume " || return 0
+    hdiutil detach -quiet "$BUILD/glibc-volume" 2>/dev/null || hdiutil detach -quiet -force "$BUILD/glibc-volume"
+}
+
+if [ -d "$BUILD" ] && [ "$(cat "$BUILD/.target" 2>/dev/null)" != "$TARGET $GCC_SUM" ]; then
+    echo "== building for $TARGET with GCC $GCC_SUM: starting over in $BUILD"
+    detach_glibc_volume
+    rm -rf "$BUILD"
+fi
+
+mkdir -p "$BUILD"
+echo "$TARGET $GCC_SUM" > "$BUILD/.target"
+
+mkdir -p "$BUILD/host-bin"
+ln -sf "$(command -v "$MAKE")" "$BUILD/host-bin/make"
+ln -sf "$(command -v "$MAKE")" "$BUILD/host-bin/gnumake"
+ln -sf "$PYTHON" "$BUILD/host-bin/python3"
+
+for c in ncursesw6-config ncurses6-config ncursesw5-config ncurses5-config; do
+    printf '#!/bin/sh\n# not the build machine'"'"'s ncurses (build.sh)\nexit 1\n' > "$BUILD/host-bin/$c"
+    chmod 755 "$BUILD/host-bin/$c"
+done
+
+# okay okay one more
+PATH=$BUILD/host-bin:$PATH
+export PATH
+
+SYSROOT=$BUILD/sysroot
+mkdir -p "$SRC" "$BUILD" "$SYSROOT/usr/bin" "$SYSROOT/usr/sbin" "$SYSROOT/usr/lib"
+for d in bin sbin lib; do
+    [ -e "$SYSROOT/$d" ] || ln -s "usr/$d" "$SYSROOT/$d"
+done
+
+# the apt type shit
+MANIFESTS=$BUILD/manifests
+mkdir -p "$MANIFESTS"
+touch "$MANIFESTS/owners"
+if grep -q -v "	.*	" "$MANIFESTS/owners" || [ "$(cat "$MANIFESTS/.format" 2>/dev/null)" != 2 ]; then
+    : > "$MANIFESTS/owners"
+    echo 2 > "$MANIFESTS/.format"
+fi
+rm -f "$MANIFESTS/.current"
+
+once() {
+    [ ! -f "$BUILD/$1/.emex64-installed" ] || ! grep -q "	$1	" "$MANIFESTS/owners"
+}
+installed() {
+    : > "$BUILD/$1/.emex64-installed"
+}
+
+pkg_close() {
+    [ -f "$MANIFESTS/.current" ] || return 0
+    IFS='	' read -r pkg_name pkg_version pkg_root < "$MANIFESTS/.current"
+    rm -f "$MANIFESTS/.current"
+    [ -d "$pkg_root" ] || return 0
+    "$PYTHON" "$HERE/host/pkgclose.py" "$MANIFESTS" "$pkg_root" "$pkg_name" "$pkg_version"
+}
+
+stage() {
+    STAGE=$BUILD/.pkgroot/$1
+    rm -rf "$STAGE"
+    mkdir -p "$STAGE"
+}
+unstage() {
+    "$PYTHON" "$HERE/host/pkgstage.py" "$STAGE" "$SYSROOT" "$MANIFESTS/lists/$1"
+    rm -rf "$STAGE"
+}
+
+owns() {
+    mkdir -p "$MANIFESTS/lists"
+    grep -q -x -F "$2" "$MANIFESTS/lists/$1" 2>/dev/null || echo "$2" >> "$MANIFESTS/lists/$1"
+}
+
+pkg_local() {
+    pkg_local_var=$(printf '%s' "$1" | tr 'a-z' 'A-Z' | tr -c 'A-Z0-9' '_')
+    case $pkg_local_var in
+    [0-9]*) pkg_local_var=PKG_$pkg_local_var ;;
+    esac
+    eval "printf '%s' \"\${${pkg_local_var}_LOCALVERSION:-}\""
+}
+pkg() {
+    pkg_close
+    printf '%s\t%s\t%s\n' "$1" "${2:-0}$(pkg_local "$1")" "${3:-$SYSROOT}" > "$MANIFESTS/.current"
+    : > "$MANIFESTS/.mark"
+    sleep 0.05
+}
+
+# to clone and fetch sources
+clone() {
+    dir=$1 tag=$2
+    shift 2
+    [ -d "$dir/.git" ] && return 0
+    [ $fetch = 1 ] || { echo "no checkout at $dir" >&2; exit 1; }
+    for url; do
+        echo "== fetching $tag from $url"
+        git clone --depth 1 --branch "$tag" "$url" "$dir" && return 0
+        rm -rf "$dir"
+    done
+    echo "could not fetch $tag" >&2
+    exit 1
+}
+
+tarball() {
+    dir=$1
+    shift
+    [ -d "$dir" ] && return 0
+    [ $fetch = 1 ] || { echo "no sources at $dir" >&2; exit 1; }
+    for url; do
+        echo "== fetching $url"
+        if curl -fSL --progress-bar --connect-timeout 30 --speed-limit 1024 --speed-time 60 \
+                --retry 2 --max-time 900 -o "$dir.tar" "$url"; then
+            mkdir -p "$dir"
+            if tar xf "$dir.tar" -C "$dir" --strip-components=1; then
+                rm -f "$dir.tar"
+                return 0
+            fi
+            rm -rf "$dir"
+        fi
+    done
+    rm -f "$dir.tar"
+    echo "could not fetch $(basename "$dir")" >&2
+    exit 1
+}
+
+# if mom says no, ask dad x3
+gnu() {
+    u=${3:-$1}
+    tarball "$SRC/$1" \
+        "https://ftpmirror.gnu.org/gnu/$1/$1-$2.tar.xz" \
+        "https://ftp.gnu.org/gnu/$1/$1-$2.tar.xz" \
+        "https://ftpmirror.gnu.org/gnu/$1/$1-$2.tar.gz" \
+        "https://ftp.gnu.org/gnu/$1/$1-$2.tar.gz" \
+        "http://archive.ubuntu.com/ubuntu/pool/main/$(echo "$u" | cut -c1)/$u/${u}_$2.orig.tar.xz"
+}
+
+# now let's ask them
+clone "$SRC/linux" "$LINUX_VERSION" \
+    https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git \
+    https://github.com/gregkh/linux.git
+clone "$SRC/glibc" "glibc-$GLIBC_VERSION" \
+    https://sourceware.org/git/glibc.git \
+    https://github.com/bminor/glibc.git
+clone "$SRC/systemd" "v$SYSTEMD_VERSION" \
+    https://github.com/systemd/systemd.git
+tarball "$SRC/ncurses" \
+    "https://ftpmirror.gnu.org/gnu/ncurses/ncurses-$NCURSES_VERSION.tar.gz" \
+    "https://ftp.gnu.org/gnu/ncurses/ncurses-$NCURSES_VERSION.tar.gz" \
+    "https://invisible-island.net/archives/ncurses/ncurses-$NCURSES_VERSION.tar.gz" \
+    "http://archive.ubuntu.com/ubuntu/pool/main/n/ncurses/ncurses_$NCURSES_VERSION+20250216.orig.tar.gz"
+# (the Debian name of a libedit version is the other way around: 3.1-DATE)
+tarball "$SRC/libedit" \
+    "https://thrysoee.dk/editline/libedit-$LIBEDIT_VERSION.tar.gz" \
+    "https://www.thrysoee.dk/editline/libedit-$LIBEDIT_VERSION.tar.gz" \
+    "https://deb.debian.org/debian/pool/main/libe/libedit/libedit_${LIBEDIT_VERSION#*-}-${LIBEDIT_VERSION%-*}.orig.tar.gz"
+tarball "$SRC/dialog" \
+    "https://invisible-island.net/archives/dialog/dialog-$DIALOG_VERSION.tgz" \
+    "https://invisible-mirror.net/archives/dialog/dialog-$DIALOG_VERSION.tgz" \
+    "https://deb.debian.org/debian/pool/main/d/dialog/dialog_$DIALOG_VERSION.orig.tar.gz"
+tarball "$SRC/bash" \
+    "https://ftpmirror.gnu.org/gnu/bash/bash-$GNU_BASH_VERSION.tar.gz" \
+    "https://ftp.gnu.org/gnu/bash/bash-$GNU_BASH_VERSION.tar.gz" \
+    "http://archive.ubuntu.com/ubuntu/pool/main/b/bash/bash_$GNU_BASH_VERSION.orig.tar.xz"
+gnu coreutils "$COREUTILS_VERSION"
+gnu findutils "$FINDUTILS_VERSION"
+gnu grep "$GREP_VERSION"
+gnu sed "$SED_VERSION"
+gnu diffutils "$DIFFUTILS_VERSION"
+gnu gzip "$GZIP_VERSION"
+tarball "$SRC/tar" \
+    "https://ftpmirror.gnu.org/gnu/tar/tar-$TAR_VERSION.tar.xz" \
+    "https://ftp.gnu.org/gnu/tar/tar-$TAR_VERSION.tar.xz" \
+    "http://archive.ubuntu.com/ubuntu/pool/main/t/tar/tar_$TAR_VERSION+dfsg.orig.tar.xz"
+tarball "$SRC/less" \
+    "https://www.greenwoodsoftware.com/less/less-$LESS_VERSION.tar.gz" \
+    "http://archive.ubuntu.com/ubuntu/pool/main/l/less/less_$LESS_VERSION.orig.tar.gz"
+tarball "$SRC/nano" \
+    "https://www.nano-editor.org/dist/v${NANO_VERSION%%.*}/nano-$NANO_VERSION.tar.xz" \
+    "https://ftpmirror.gnu.org/gnu/nano/nano-$NANO_VERSION.tar.xz" \
+    "https://ftp.gnu.org/gnu/nano/nano-$NANO_VERSION.tar.xz" \
+    "http://archive.ubuntu.com/ubuntu/pool/main/n/nano/nano_$NANO_VERSION.orig.tar.xz"
+tarball "$SRC/util-linux" \
+    "https://mirrors.edge.kernel.org/pub/linux/utils/util-linux/v${UTIL_LINUX_VERSION%.*}/util-linux-$UTIL_LINUX_VERSION.tar.xz" \
+    "https://www.kernel.org/pub/linux/utils/util-linux/v${UTIL_LINUX_VERSION%.*}/util-linux-$UTIL_LINUX_VERSION.tar.xz"
+tarball "$SRC/e2fsprogs" \
+    "https://mirrors.edge.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/v$E2FSPROGS_VERSION/e2fsprogs-$E2FSPROGS_VERSION.tar.xz" \
+    "https://downloads.sourceforge.net/project/e2fsprogs/e2fsprogs/v$E2FSPROGS_VERSION/e2fsprogs-$E2FSPROGS_VERSION.tar.gz" \
+    "http://deb.debian.org/debian/pool/main/e/e2fsprogs/e2fsprogs_$E2FSPROGS_VERSION.orig.tar.gz"
+tarball "$SRC/libcap" \
+    "https://mirrors.edge.kernel.org/pub/linux/libs/security/linux-privs/libcap2/libcap-$LIBCAP_VERSION.tar.xz" \
+    "http://archive.ubuntu.com/ubuntu/pool/main/libc/libcap2/libcap2_$LIBCAP_VERSION.orig.tar.xz"
+tarball "$SRC/libxcrypt" \
+    "https://github.com/besser82/libxcrypt/releases/download/v$LIBXCRYPT_VERSION/libxcrypt-$LIBXCRYPT_VERSION.tar.xz" \
+    "http://archive.ubuntu.com/ubuntu/pool/main/libx/libxcrypt/libxcrypt_$LIBXCRYPT_VERSION.orig.tar.xz"
+tarball "$SRC/expat" \
+    "https://github.com/libexpat/libexpat/releases/download/R_$(echo "$EXPAT_VERSION" | tr . _)/expat-$EXPAT_VERSION.tar.xz" \
+    "https://downloads.sourceforge.net/project/expat/expat/$EXPAT_VERSION/expat-$EXPAT_VERSION.tar.xz"
+tarball "$SRC/dbus" \
+    "https://dbus.freedesktop.org/releases/dbus/dbus-$DBUS_VERSION.tar.xz" \
+    "http://archive.ubuntu.com/ubuntu/pool/main/d/dbus/dbus_$DBUS_VERSION.orig.tar.xz"
+tarball "$SRC/shadow" \
+    "https://github.com/shadow-maint/shadow/releases/download/$SHADOW_VERSION/shadow-$SHADOW_VERSION.tar.xz" \
+    "http://archive.ubuntu.com/ubuntu/pool/main/s/shadow/shadow_$SHADOW_VERSION.orig.tar.xz"
+tarball "$SRC/procps" \
+    "https://downloads.sourceforge.net/project/procps-ng/Production/procps-ng-$PROCPS_VERSION.tar.xz" \
+    "http://archive.ubuntu.com/ubuntu/pool/main/p/procps/procps_$PROCPS_VERSION.orig.tar.xz"
+tarball "$SRC/iproute2" \
+    "https://mirrors.edge.kernel.org/pub/linux/utils/net/iproute2/iproute2-$IPROUTE2_VERSION.tar.xz" \
+    "http://archive.ubuntu.com/ubuntu/pool/main/i/iproute2/iproute2_$IPROUTE2_VERSION.orig.tar.xz"
+tarball "$SRC/kbd" \
+    "https://mirrors.edge.kernel.org/pub/linux/utils/kbd/kbd-$KBD_VERSION.tar.xz" \
+    "http://archive.ubuntu.com/ubuntu/pool/main/k/kbd/kbd_$KBD_VERSION.orig.tar.gz"
+tarball "$SRC/sudo" \
+    "https://www.sudo.ws/dist/sudo-$SUDO_VERSION.tar.gz" \
+    "https://github.com/sudo-project/sudo/releases/download/v$SUDO_VERSION/sudo-$SUDO_VERSION.tar.gz"
+tarball "$SRC/zlib" \
+    "https://github.com/madler/zlib/releases/download/v$ZLIB_VERSION/zlib-$ZLIB_VERSION.tar.gz" \
+    "https://zlib.net/zlib-$ZLIB_VERSION.tar.gz"
+tarball "$SRC/openssl" \
+    "https://github.com/openssl/openssl/releases/download/openssl-$OPENSSL_VERSION/openssl-$OPENSSL_VERSION.tar.gz" \
+    "https://www.openssl.org/source/openssl-$OPENSSL_VERSION.tar.gz"
+tarball "$SRC/openssh" \
+    "https://cdn.openbsd.org/pub/OpenBSD/OpenSSH/portable/openssh-$OPENSSH_VERSION.tar.gz" \
+    "https://ftp.openbsd.org/pub/OpenBSD/OpenSSH/portable/openssh-$OPENSSH_VERSION.tar.gz" \
+    "http://archive.ubuntu.com/ubuntu/pool/main/o/openssh/openssh_$OPENSSH_VERSION.orig.tar.gz"
+tarball "$SRC/curl" \
+    "https://github.com/curl/curl/releases/download/curl-$(echo "$CURL_VERSION" | tr . _)/curl-$CURL_VERSION.tar.xz" \
+    "https://curl.se/download/curl-$CURL_VERSION.tar.xz"
+tarball "$SRC/wget" \
+    "https://ftpmirror.gnu.org/gnu/wget/wget-$WGET_VERSION.tar.gz" \
+    "https://ftp.gnu.org/gnu/wget/wget-$WGET_VERSION.tar.gz" \
+    "http://archive.ubuntu.com/ubuntu/pool/main/w/wget/wget_$WGET_VERSION.orig.tar.gz"
+tarball "$SRC/inetutils" \
+    "https://ftpmirror.gnu.org/gnu/inetutils/inetutils-$INETUTILS_VERSION.tar.gz" \
+    "https://ftp.gnu.org/gnu/inetutils/inetutils-$INETUTILS_VERSION.tar.gz" \
+    "http://archive.ubuntu.com/ubuntu/pool/main/i/inetutils/inetutils_$INETUTILS_VERSION.orig.tar.gz"
