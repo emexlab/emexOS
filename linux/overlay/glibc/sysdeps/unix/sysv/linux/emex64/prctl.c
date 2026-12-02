@@ -24,8 +24,8 @@
 #include <stdarg.h>
 #include <sys/prctl.h>
 
-__prctl(int option,
-        ...)
+int __prctl(int option,
+            ...)
 {
     va_list arg;
     va_start(arg, option);
