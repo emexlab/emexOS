@@ -87,7 +87,7 @@ void icm_bootstrap(void)
     mmio_write64(EMEX64_INTC_REG_CTRL, EMEX64_IC_CTRL_ENABLE);
     icm_ready = 1;
 
-    printf("[IC] claimed interrupt controller\n");
+    printf("IC: claimed interrupt controller\n");
 }
 
 int icm_register_handler(uint64_t irq, icm_handler_t handler)

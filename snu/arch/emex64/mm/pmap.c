@@ -28,6 +28,7 @@
 #include <mm/pmm.h>
 #include <eboot_api.h>
 #include <stdbool.h>
+#include <eboot_api.h>
 
 #define EMEX64_PT_LEVELS        4
 #define EMEX64_PT_ENTRIES       1024ULL
@@ -451,6 +452,7 @@ void pmap_activate(pmap_t pmap)
 
 void pmap_bootstrap(void)
 {
+    printf("PMAP: 4-level translation, 8K pages, 53-bit VA\n");
     uint64_t phys_end = EMEX64_PAGE_ROUND_DOWN(mmio_read64(EMEX64_MC_REG_SIZE));
 
     pv_pages = phys_end >> 13;
@@ -476,8 +478,12 @@ void pmap_bootstrap(void)
         memset(pv_usage, 0, pv_pages);
     }
 
+    printf("PMAP: %d physical pages\n", pv_pages);
+
     kernel_pmap_store.root_table = pmap_alloc_table();
     kernel_pmap_store.asid = 0;
+
+    printf("PMAP: kernel PTB 0x%llx\n", kernel_pmap_store.root_table);
 
     for(uint64_t addr = 0; addr < phys_end; addr += EMEX64_PAGE_SIZE)
     {

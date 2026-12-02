@@ -80,7 +80,7 @@ static inline uint64_t pmm_random_pfn(void)
 
 void pmm_bootstrap(void)
 {
-    printf("[PMM] computing offsets and sizes\n");
+    printf("PMM: computing offsets and sizes\n");
 
     /* computing bounds */
     pmm_space_start = (void*)EMEX64_PAGE_ROUND_UP((uint64_t)__kernel_end);
@@ -90,8 +90,8 @@ void pmm_bootstrap(void)
     uint64_t pmmr_size = ((uint64_t)pmm_space_end - (uint64_t)pmm_space_start);
     uint64_t pmmr_page_count = pmmr_size / EMEX64_PAGE_SIZE;
 #if PMM_DEBUG_ENABLED
-    printf("[PMM] page_memory_manager_region:  %p - %p\n",  pmm_space_start, pmm_space_end);
-    printf("[PMM] page_memory_manager_region.page_count: %llu\n", pmmr_page_count);
+    printf("PMM: page_memory_manager_region:  %p - %p\n",  pmm_space_start, pmm_space_end);
+    printf("PMM: page_memory_manager_region.page_count: %llu\n", pmmr_page_count);
 #endif /* PMM_DEBUG_ENABLED */
 
     /* computing size needed for mark page */
@@ -109,11 +109,11 @@ void pmm_bootstrap(void)
     memset(bitmap, 0, pfmr_size);
 
 #if PMM_DEBUG_ENABLED
-    printf("[PMM] page_frame_memory_region.size: %llu bytes\n", pfmr_size);
-    printf("[PMM] page_frame_memory_region.page_count: %llu\n", pfmr_page_count);
+    printf("PMM: page_frame_memory_region.size: %llu bytes\n", pfmr_size);
+    printf("PMM: page_frame_memory_region.page_count: %llu\n", pfmr_page_count);
 #endif /* PMM_DEBUG_ENABLED */
-    printf("[PMM] page_frame_memory_region: %p - %p\n", pfmr_region_start, pfmr_region_end);
-    printf("[PMM] page_memory_manager_allocation_region: %p - %p\n", pmm_space_start, pmm_space_end);
+    printf("PMM: page_frame_memory_region: %p - %p\n", pfmr_region_start, pfmr_region_end);
+    printf("PMM: page_memory_manager_allocation_region: %p - %p\n", pmm_space_start, pmm_space_end);
 }
 
 static void *pmm_alloc_locked(size_t size)
