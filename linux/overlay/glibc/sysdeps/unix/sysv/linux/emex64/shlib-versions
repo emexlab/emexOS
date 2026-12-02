@@ -1,0 +1,3 @@
+DEFAULT		GLIBC_2.42
+
+ld=ld-linux-emex64.so.1

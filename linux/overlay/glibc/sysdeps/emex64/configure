@@ -1,0 +1,2 @@
+libc_cv_asm_line_sep='%%'
+printf "%s\n" "#define ASM_LINE_SEP $libc_cv_asm_line_sep" >>confdefs.h

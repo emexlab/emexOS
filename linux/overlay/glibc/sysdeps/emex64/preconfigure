@@ -1,0 +1,6 @@
+case "$machine" in
+la64*|emex64*)
+	base_machine=emex64
+	machine=emex64
+	;;
+esac
