@@ -581,3 +581,89 @@ for l in libgcc_s.so libgcc_s.so.1 libstdc++.so libstdc++.so.6 libatomic.so liba
         [ -e "$d/$l" ] && cp -P "$d/$l"* "$SYSROOT/usr/lib/" 2>/dev/null || true
     done
 done
+
+# The cross environment for everything else
+CC=$TARGET-gcc
+CXX=$TARGET-g++
+export PKG_CONFIG_SYSROOT_DIR="$SYSROOT"
+export PKG_CONFIG_LIBDIR="$SYSROOT/usr/lib/pkgconfig:$SYSROOT/usr/share/pkgconfig"
+unset PKG_CONFIG_PATH
+BUILD_TRIPLE=$(sh "$SRC/glibc/scripts/config.guess")
+XCONF="--host=$HOST --build=$BUILD_TRIPLE --prefix=/usr --sysconfdir=/etc --localstatedir=/var"
+XENV="CC=$CC CXX=$CXX AR=$TARGET-ar RANLIB=$TARGET-ranlib STRIP=$TARGET-strip NM=$TARGET-nm OBJDUMP=$TARGET-objdump READELF=$TARGET-readelf CFLAGS=-O2 CXXFLAGS=-O2"
+
+CONFIG_SITE=$BUILD/config.site
+cat > "$CONFIG_SITE" <<'EOF'
+# la64: the stack grows down (gnulib's c-stack and sigsegv want to know;
+# grep doesn't build when they don't)
+sv_cv_stack_direction_msg='grows down'
+sv_cv_stack_direction=-1
+EOF
+export CONFIG_SITE
+SITE_SUM=$(cksum < "$CONFIG_SITE" | cut -d' ' -f1)
+
+configured() {
+    mkdir -p "$BUILD/$1"
+    [ -f "$BUILD/$1/.emex64-configured" ] || return 1
+    stamp=$(cat "$BUILD/$1/.emex64-configured")
+    [ -z "$stamp" ] || [ "$stamp" = "$2" ] || [ "$stamp" = "$SITE_SUM" ]
+}
+
+autotools() {
+    name=$1
+    shift
+    envs=
+    qenvs=
+    while [ $# -gt 0 ] && [ "$1" != -- ]; do
+        envs="$envs $1"
+        qenvs="$qenvs '$(printf '%s' "$1" | sed "s/'/'\\\\''/g")'"
+        shift
+    done
+    [ $# -gt 0 ] && shift
+    case $name in
+    bash) pkg_v=$GNU_BASH_VERSION ;;
+    *) eval "pkg_v=\${$(printf '%s' "$name" | tr 'a-z-' 'A-Z_')_VERSION:-0}" ;;
+    esac
+    pkg "$name" "${PKG_VERSION:-$pkg_v}"
+    sum=$(echo "$SITE_SUM $XENV $envs $XCONF $*" | cksum | cut -d' ' -f1)
+    if ! configured "$name" "$sum"; then
+        (cd "$BUILD/$name" &&
+            eval "env \$XENV $qenvs \"\$SRC/\$name/configure\" \$XCONF \"\$@\"") >/dev/null
+        echo "$sum" > "$BUILD/$name/.emex64-configured"
+    fi
+    $MAKE -C "$BUILD/$name" -j "$JOBS" >/dev/null
+    if once "$name" || [ ! -f "$MANIFESTS/lists/$name" ] ||
+       [ -n "$(find "$BUILD/$name" -type f -newer "$BUILD/$name/.emex64-installed" -print -quit)" ]; then
+        stage "$name"
+        $MAKE -C "$BUILD/$name" ${AUTOTOOLS_INSTALL:-install} DESTDIR="$STAGE" \
+            INSTALL="$(command -v install) -c -p" >/dev/null
+        unstage "$name"
+        installed "$name"
+    fi
+    find "$SYSROOT/usr/lib" -name '*.la' -delete
+}
+
+echo "== ncurses $NCURSES_VERSION"
+autotools ncurses -- --with-shared --without-normal --without-debug --without-cxx-binding \
+    --without-ada --without-manpages --without-tests --enable-widec --disable-stripping \
+    --enable-pc-files --with-pkg-config-libdir=/usr/lib/pkgconfig \
+    --with-default-terminfo-dir=/usr/share/terminfo --with-build-cc="$HOSTCC" \
+    --disable-mixed-case
+for d in "$SYSROOT/usr/share/terminfo"/?; do
+    [ -d "$d" ] && [ ! -L "$d" ] || continue
+    h=$(printf '%02x' "'$(basename "$d")")
+    mkdir -p "$SYSROOT/usr/share/terminfo/$h"
+    for e in "$d"/*; do
+        if [ -e "$e" ]; then mv -f "$e" "$SYSROOT/usr/share/terminfo/$h/"; fi
+    done
+    rmdir "$d"
+done
+for l in ncurses form panel menu tinfo; do
+    [ -e "$SYSROOT/usr/lib/lib${l}w.so" ] || continue
+    ln -sf "lib${l}w.so" "$SYSROOT/usr/lib/lib$l.so"
+    [ -e "$SYSROOT/usr/lib/pkgconfig/${l}w.pc" ] &&
+        ln -sf "${l}w.pc" "$SYSROOT/usr/lib/pkgconfig/$l.pc"
+done
+ln -sf libncursesw.so "$SYSROOT/usr/lib/libcurses.so"
+
+
