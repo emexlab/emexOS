@@ -1,0 +1,4 @@
+Section: web
+Depends: libc6, openssl, zlib
+Provides: libcurl4t64 (= ${version}), libcurl4 (= ${version})
+Description: curl and libcurl

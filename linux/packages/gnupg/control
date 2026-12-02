@@ -1,0 +1,4 @@
+Section: utils
+Depends: libc6, libgpg-error, libgcrypt, libassuan, libksba, npth, zlib, bzip2
+Provides: gpg, gpgv, gpg-agent
+Description: the GNU Privacy Guard

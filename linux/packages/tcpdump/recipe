@@ -1,0 +1,12 @@
+version=4.99.5
+needs="libpcap"
+
+fetch() {
+    tarball "$SRC/tcpdump" \
+        "https://www.tcpdump.org/release/tcpdump-$version.tar.xz"
+}
+
+build() {
+    autotools tcpdump ac_cv_linux_vers=6 td_cv_buggygetaddrinfo=no -- --without-crypto --without-smi \
+        --disable-smb --without-cap-ng
+}

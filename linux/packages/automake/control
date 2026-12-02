@@ -1,0 +1,3 @@
+Section: devel
+Depends: autoconf, perl
+Description: GNU Automake: makes Makefile.in files

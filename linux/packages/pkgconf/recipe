@@ -1,0 +1,13 @@
+version=2.4.3
+
+fetch() {
+    tarball "$SRC/pkgconf" "https://distfiles.ariadne.space/pkgconf/pkgconf-$version.tar.xz"
+}
+
+build() {
+    autotools pkgconf -- --disable-static \
+        --with-pkg-config-dir=/usr/lib/pkgconfig:/usr/share/pkgconfig \
+        --with-system-libdir=/usr/lib --with-system-includedir=/usr/include
+    ln -sf pkgconf "$SYSROOT/usr/bin/pkg-config"
+    owns pkgconf usr/bin/pkg-config
+}

@@ -1,0 +1,14 @@
+#!/bin/sh
+
+if [ -r /etc/locale.conf ]; then
+    . /etc/locale.conf
+    [ -z "${LANG:-}" ] || export LANG
+fi
+if [ -c /dev/fb0 ] && [ -x /usr/bin/fbterm ]; then
+    start=$(date +%s)
+    if /usr/bin/fbterm -- /sbin/agetty --noreset --noclear - fbterm &&
+       [ $(($(date +%s) - start)) -ge 3 ]; then
+        exit 0
+    fi
+fi
+exec /sbin/agetty --noreset --noclear - "${TERM:-linux}"

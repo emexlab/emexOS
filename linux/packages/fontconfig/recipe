@@ -1,0 +1,13 @@
+version=2.15.0
+needs="freetype"
+
+fetch() {
+    tarball "$SRC/fontconfig" \
+        "https://www.freedesktop.org/software/fontconfig/release/fontconfig-$version.tar.xz"
+}
+
+build() {
+    autotools fontconfig -- --disable-static --disable-docs --disable-nls \
+        --with-default-fonts=/usr/share/fonts --with-cache-dir=/var/cache/fontconfig \
+        --with-baseconfigdir=/etc/fonts
+}

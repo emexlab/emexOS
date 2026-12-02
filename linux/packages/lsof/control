@@ -1,0 +1,3 @@
+Section: utils
+Depends: libc6
+Description: lsof: lists the files and ports processes have open

@@ -1,0 +1,9 @@
+#!/bin/sh
+set -e
+
+if [ "$1" = configure ]; then
+    mkdir -p /usr/lib/tweakinject /etc/tweakinject
+    chown root:root /usr/lib/tweakinject /etc/tweakinject
+    chmod 755 /usr/lib/tweakinject /etc/tweakinject
+fi
+exit 0

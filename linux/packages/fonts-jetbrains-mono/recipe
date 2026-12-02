@@ -1,0 +1,16 @@
+version=2.304
+
+fetch() {
+    tarball "$SRC/fonts-jetbrains-mono" \
+        "https://github.com/JetBrains/JetBrainsMono/releases/download/v$version/JetBrainsMono-$version.zip"
+}
+
+build() {
+    stage fonts-jetbrains-mono
+    mkdir -p "$STAGE/usr/share/fonts/jetbrains-mono" "$STAGE/etc/fonts/conf.d"
+    for f in Regular Bold Italic BoldItalic; do
+        cp -p "$SRC/fonts-jetbrains-mono/ttf/JetBrainsMono-$f.ttf" "$STAGE/usr/share/fonts/jetbrains-mono/"
+    done
+    cp -p "$HERE/packages/fonts-jetbrains-mono/59-shira-mono.conf" "$STAGE/etc/fonts/conf.d/"
+    unstage fonts-jetbrains-mono
+}

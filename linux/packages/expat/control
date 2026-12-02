@@ -1,0 +1,4 @@
+Section: libs
+Depends: libc6
+Provides: libexpat1 (= ${version})
+Description: the XML parser

@@ -1,0 +1,3 @@
+Section: admin
+Depends: libc6
+Description: lspci and setpci: what is on the PCI bus

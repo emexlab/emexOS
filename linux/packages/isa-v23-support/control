@@ -1,0 +1,5 @@
+Section: admin
+Description: installs only on a CPU with LA64-v23 or newer
+ A package that needs LA64-v23 has Pre-Depends: isa-v23-support. On a
+ CPU with an older ISA this package refuses to install, and what needs it
+ stays off the machine.

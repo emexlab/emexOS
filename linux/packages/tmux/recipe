@@ -1,0 +1,11 @@
+version=3.5a
+needs="libevent"
+
+fetch() {
+    tarball "$SRC/tmux" \
+        "https://github.com/tmux/tmux/releases/download/$version/tmux-$version.tar.gz"
+}
+
+build() {
+    autotools tmux -- --disable-utf8proc --disable-systemd
+}

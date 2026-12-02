@@ -1,0 +1,3 @@
+Section: devel
+Depends: m4, perl
+Description: GNU Autoconf: makes configure scripts

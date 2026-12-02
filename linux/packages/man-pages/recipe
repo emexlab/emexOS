@@ -1,0 +1,26 @@
+version=6.9.1
+
+fetch() {
+    tarball "$SRC/man-pages" \
+        "https://mirrors.edge.kernel.org/pub/linux/docs/man-pages/man-pages-$version.tar.xz" \
+        "https://www.kernel.org/pub/linux/docs/man-pages/man-pages-$version.tar.xz"
+}
+
+build() {
+    pages=$SRC/man-pages
+    [ -d "$pages/man" ] && pages=$pages/man
+    stage man-pages
+    for dir in "$pages"/man[23457]*; do
+        [ -d "$dir" ] || continue
+        section=$(basename "$dir")
+        mkdir -p "$STAGE/usr/share/man/$section"
+        for page in "$dir"/*; do
+            [ -f "$page" ] || continue
+            [ -e "$SYSROOT/usr/share/man/$section/$(basename "$page")" ] &&
+                ! grep -q -x -F "usr/share/man/$section/$(basename "$page")" "$MANIFESTS/lists/man-pages" 2>/dev/null &&
+                continue
+            cp -p "$page" "$STAGE/usr/share/man/$section/"
+        done
+    done
+    unstage man-pages
+}

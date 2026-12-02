@@ -1,0 +1,3 @@
+Section: math
+Depends: libc6
+Description: the bc and dc calculators

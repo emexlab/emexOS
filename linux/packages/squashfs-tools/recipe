@@ -1,0 +1,26 @@
+version=4.7.2
+
+fetch() {
+    tarball "$SRC/squashfs-tools" \
+        "https://github.com/plougher/squashfs-tools/releases/download/$version/squashfs-tools-$version.tar.gz"
+}
+
+build() {
+    B=$BUILD/squashfs-tools
+    if [ ! -f "$B/.emex64-built" ]; then
+        rm -rf "$B"
+        cp -R "$SRC/squashfs-tools" "$B"
+        $MAKE -C "$B/squashfs-tools" -j "$JOBS" CC="$CC" LZO_SUPPORT=0 mksquashfs unsquashfs
+        touch "$B/.emex64-built"
+    fi
+    stage squashfs-tools
+    mkdir -p "$STAGE/usr/bin" "$STAGE/usr/share/man/man1"
+    cp "$B/squashfs-tools/mksquashfs" "$B/squashfs-tools/unsquashfs" "$STAGE/usr/bin/"
+    chmod 755 "$STAGE/usr/bin/mksquashfs" "$STAGE/usr/bin/unsquashfs"
+    ln -sf unsquashfs "$STAGE/usr/bin/sqfscat"
+    ln -sf mksquashfs "$STAGE/usr/bin/sqfstar"
+    for page in mksquashfs unsquashfs sqfscat sqfstar; do
+        cp "$B/Documentation/manpages/$page.1" "$STAGE/usr/share/man/man1/$page.1"
+    done
+    unstage squashfs-tools
+}

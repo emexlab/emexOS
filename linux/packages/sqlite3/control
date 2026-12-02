@@ -1,0 +1,3 @@
+Section: database
+Depends: libc6, zlib
+Description: SQLite: a database in one file

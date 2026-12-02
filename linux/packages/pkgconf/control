@@ -1,0 +1,4 @@
+Section: devel
+Depends: libc6
+Provides: pkg-config
+Description: tells how to compile and link with a library (pkg-config)

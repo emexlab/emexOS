@@ -1,0 +1,4 @@
+Section: libs
+Depends: libc6, libgpg-error
+Provides: libksba8 (= ${version})
+Description: GnuPG's X.509 library

@@ -1,0 +1,10 @@
+version=3.6
+
+fetch() {
+    gnu parted "$version"
+}
+
+build() {
+    autotools parted "CFLAGS=-O2 -std=gnu17" -- --disable-static --disable-nls --without-readline --disable-device-mapper \
+        --disable-debug --sbindir=/usr/sbin
+}

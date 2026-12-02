@@ -1,0 +1,9 @@
+version=5.3.1
+
+fetch() {
+    gnu gawk "$version"
+}
+
+build() {
+    autotools gawk -- --disable-nls --without-readline --without-mpfr
+}

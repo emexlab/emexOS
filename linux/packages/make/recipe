@@ -1,0 +1,9 @@
+version=4.4.1
+
+fetch() {
+    gnu make "$version"
+}
+
+build() {
+    autotools make -- --disable-nls --without-guile
+}

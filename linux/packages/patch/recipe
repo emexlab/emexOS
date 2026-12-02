@@ -1,0 +1,9 @@
+version=2.8
+
+fetch() {
+    gnu patch "$version"
+}
+
+build() {
+    autotools patch --
+}

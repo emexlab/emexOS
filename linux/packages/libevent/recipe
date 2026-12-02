@@ -1,0 +1,11 @@
+version=2.1.12-stable
+
+fetch() {
+    tarball "$SRC/libevent" \
+        "https://github.com/libevent/libevent/releases/download/release-$version/libevent-$version.tar.gz"
+}
+
+build() {
+    autotools libevent -- --disable-static --disable-samples --disable-libevent-regress \
+        --disable-openssl --disable-debug-mode
+}

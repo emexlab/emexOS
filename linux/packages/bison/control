@@ -1,0 +1,3 @@
+Section: devel
+Depends: libc6, m4
+Description: the GNU parser generator (yacc)

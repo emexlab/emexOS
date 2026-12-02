@@ -1,0 +1,11 @@
+version=017
+needs="libusb"
+
+fetch() {
+    tarball "$SRC/usbutils" \
+        "https://mirrors.edge.kernel.org/pub/linux/utils/usb/usbutils/usbutils-$version.tar.xz"
+}
+
+build() {
+    autotools usbutils --
+}

@@ -1,0 +1,5 @@
+Section: python
+Depends: libc6, openssl, bzip2, xz, ncurses, util-linux, libxcrypt
+Provides: python
+Description: the Python language
+ Without ctypes, readline and sqlite3, and without its tests, IDLE and Tk.

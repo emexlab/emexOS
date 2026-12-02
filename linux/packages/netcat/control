@@ -1,0 +1,4 @@
+Section: net
+Depends: libc6
+Provides: nc
+Description: GNU netcat: reads and writes over TCP and UDP

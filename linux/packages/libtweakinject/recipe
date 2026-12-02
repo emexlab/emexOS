@@ -1,0 +1,14 @@
+version=0.4
+needs="libplist"
+
+build() {
+    L=$HERE/local/libtweakinject
+    SDR=$HERE/local/sdrestart
+
+    stage libtweakinject
+    mkdir -p "$STAGE/usr/lib"
+    mkdir -p "$STAGE/usr/bin"
+    $CC -fPIC -shared -O2 -Wl,-soname,libtweakinject.so -o "$STAGE/usr/lib/libtweakinject.so" "$L"/src/*.c -lplist-2.0
+    $CC -O2 -o "$STAGE/usr/bin/sdrestart" "$SDR"/src/*.c -lsystemd
+    unstage libtweakinject
+}

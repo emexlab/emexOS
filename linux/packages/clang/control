@@ -1,0 +1,4 @@
+Section: devel
+Depends: libc6, libgcc, libgcc-dev, glibc-dev, gcc, binutils
+Provides: llvm, lld
+Description: clang, lld and LLVM's tools

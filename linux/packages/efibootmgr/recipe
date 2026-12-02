@@ -1,0 +1,28 @@
+version=18
+needs="efivar"
+
+fetch() {
+    tarball "$SRC/efibootmgr" "https://github.com/rhboot/efibootmgr/archive/refs/tags/$version.tar.gz"
+}
+
+build() {
+    B=$BUILD/efibootmgr/src
+    if [ ! -f "$BUILD/efibootmgr/.emex64-built" ]; then
+        rm -rf "$BUILD/efibootmgr"
+        cp -R "$SRC/efibootmgr" "$BUILD/efibootmgr"
+        (cd "$B" &&
+            $CC -O2 -std=gnu11 -D_FILE_OFFSET_BITS=64 -D_GNU_SOURCE \
+                '-DLOCALEDIR="/usr/share/locale/"' "-DEFIBOOTMGR_VERSION=\"$version\"" \
+                '-DDEFAULT_LOADER="\\EFI\\BOOT\\BOOTEMEX64.EFI"' \
+                -Iinclude -I"$SYSROOT/usr/include/efivar" \
+                -o efibootmgr efibootmgr.c efi.c parse_loader_data.c -lefiboot -lefivar &&
+            sed -e 's,@@DEFAULT_LOADER@@,\\\\EFI\\\\BOOT\\\\BOOTEMEX64.EFI,g' efibootmgr.8.in > efibootmgr.8)
+        touch "$BUILD/efibootmgr/.emex64-built"
+    fi
+    stage efibootmgr
+    mkdir -p "$STAGE/usr/bin" "$STAGE/usr/share/man/man8"
+    cp "$B/efibootmgr" "$STAGE/usr/bin/efibootmgr"
+    chmod 755 "$STAGE/usr/bin/efibootmgr"
+    cp "$B/efibootmgr.8" "$STAGE/usr/share/man/man8/efibootmgr.8"
+    unstage efibootmgr
+}

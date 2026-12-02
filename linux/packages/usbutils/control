@@ -1,0 +1,3 @@
+Section: admin
+Depends: libc6, libusb, systemd
+Description: lsusb: what is in the USB ports

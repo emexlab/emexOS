@@ -1,0 +1,10 @@
+version=2.16.0
+
+fetch() {
+    tarball "$SRC/bash-completion" \
+        "https://github.com/scop/bash-completion/releases/download/$version/bash-completion-$version.tar.xz"
+}
+
+build() {
+    autotools bash-completion --
+}

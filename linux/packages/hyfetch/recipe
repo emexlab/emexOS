@@ -1,0 +1,89 @@
+version=1.99.0
+
+fetch() {
+    tarball "$SRC/hyfetch" "https://github.com/hykilpikonna/hyfetch/archive/refs/tags/$version.tar.gz"
+    tarball "$SRC/typing_extensions" \
+        "https://github.com/python/typing_extensions/archive/refs/tags/4.12.2.tar.gz"
+}
+
+build() {
+    stage hyfetch
+    share=$STAGE/usr/share/hyfetch
+    mkdir -p "$share" "$STAGE/usr/bin"
+    # -L: scripts/neowofetch is a link to the neofetch next to the package
+    cp -pRL "$SRC/hyfetch/hyfetch" "$share/hyfetch"
+    cp -p "$SRC/typing_extensions/src/typing_extensions.py" "$share/"
+    find "$share" -name __pycache__ -prune -exec rm -rf {} +
+
+    {
+        printf '        "Shira"*)\n            ascii_bold=\n'
+        printf '            set_colors 213 170 223 45 210 189\n'
+        printf '            c7="$(color 96)${ascii_bold}"\n'
+        printf '            c8="$(color 203)${ascii_bold}"\n'
+        printf '            c9="$(color 69)${ascii_bold}"\n'
+        printf '            if [[ $TERM == linux ]]; then\n'
+        printf "                read -rd '' ascii_data <<'EOF'\n"
+        # fastfetch's $1 is neofetch's ${c1}, and a \ is written twice in it
+        sed -e 's/\\/\\\\/g' -e 's/\$\([1-9]\)/${c\1}/g' \
+            "$HERE/rootfs-gnu/usr/share/shira/logo-console.txt"
+        printf 'EOF\n            else\n'
+        printf "                read -rd '' ascii_data <<'EOF'\n"
+        sed -e 's/\\/\\\\/g' -e 's/\$\([1-9]\)/${c\1}/g' \
+            "$HERE/rootfs-gnu/usr/share/shira/logo.txt"
+        printf 'EOF\n            fi\n        ;;\n\n'
+    } > "$BUILD/hyfetch-shira"
+    wofetch=$share/hyfetch/scripts/neowofetch
+    awk -v f="$BUILD/hyfetch-shira" '
+        /^        "AIX"\*\)$/ { while ((getline l < f) > 0) print l }
+        { print }
+        index($0, "{c6\\}/$c6}") {
+            for (n = 7; n <= 9; n++) { l = $0; gsub(/c6/, "c" n, l); print l }
+        }' "$wofetch" > "$BUILD/hyfetch-neowofetch"
+    grep -q '{c9\\}/$c9}' "$BUILD/hyfetch-neowofetch"
+    cat "$BUILD/hyfetch-neowofetch" > "$wofetch"
+    chmod 755 "$wofetch"
+
+    {
+        printf "from . import AsciiArt\n\n"
+        printf "shira = AsciiArt(match=r'''\"Shira\"*''', color='213 170 223 45 210 189', ascii=r\"\"\"\n"
+        sed -e 's/\$7/$2/g' -e 's/\$8/$5/g' -e 's/\$9/$4/g' \
+            -e 's/\$\([1-9]\)/${c\1}/g' "$HERE/rootfs-gnu/usr/share/shira/logo.txt"
+        printf '\"\"\")\n\n'
+        printf "shira_console = AsciiArt(match=r'''\"Shira\"*''', color='213 170 223 45 210 189', ascii=r'''\n"
+        sed -e 's/\$7/$2/g' -e 's/\$8/$5/g' -e 's/\$9/$4/g' \
+            -e 's/\$\([1-9]\)/${c\1}/g' "$HERE/rootfs-gnu/usr/share/shira/logo-console.txt"
+        printf "''')\n"
+    } > "$share/hyfetch/distros/shira.py"
+    awk '{ print }
+        /^    name = name\.lower\(\)$/ {
+            print "    if name.startswith(\047shira\047):"
+            print "        import os"
+            print "        from .shira import shira, shira_console"
+            print "        return shira_console if os.environ.get(\047TERM\047) == \047linux\047 else shira"
+            print ""
+        }' "$share/hyfetch/distros/distro_detector.py" > "$BUILD/hyfetch-detector"
+    cat "$BUILD/hyfetch-detector" > "$share/hyfetch/distros/distro_detector.py"
+
+    awk '/^    return run_neofetch_cmd\(\047ascii_distro_name\047, True\)$/ {
+            print "    try:"
+            print "        with open(\047/etc/os-release\047) as f:"
+            print "            for line in f:"
+            print "                if line.startswith(\047NAME=\047):"
+            print "                    return line[5:].strip().strip(\047\"\\\047\047)"
+            print "    except OSError:"
+            print "        pass"
+        }
+        { print }' "$share/hyfetch/neofetch_util.py" > "$BUILD/hyfetch-util"
+    grep -q "os-release" "$BUILD/hyfetch-util"
+    cat "$BUILD/hyfetch-util" > "$share/hyfetch/neofetch_util.py"
+
+    cat > "$STAGE/usr/bin/hyfetch" <<'LAUNCHER'
+#!/usr/bin/python3
+import sys
+sys.path.insert(0, "/usr/share/hyfetch")
+from hyfetch.main import run
+run()
+LAUNCHER
+    chmod 755 "$STAGE/usr/bin/hyfetch"
+    unstage hyfetch
+}

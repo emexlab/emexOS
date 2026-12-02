@@ -1,0 +1,5 @@
+Section: vcs
+Depends: libc6, curl, openssl, expat, less
+Description: the version control system
+ Without git's parts in Perl, Python and Tcl (git send-email, git svn,
+ gitk, git gui).

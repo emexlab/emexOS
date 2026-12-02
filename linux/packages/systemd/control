@@ -1,0 +1,4 @@
+Section: admin
+Depends: libc6, libcap, libxcrypt, util-linux
+Provides: libsystemd0 (= ${version}), libudev1 (= ${version}), systemd-sysv, udev (= ${version}), systemd-container (= ${version}), systemd-timesyncd (= ${version}), systemd-coredump (= ${version})
+Description: the system and service manager, with udev and containers (systemd-nspawn)

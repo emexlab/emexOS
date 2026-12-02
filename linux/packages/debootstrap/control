@@ -1,0 +1,3 @@
+Section: admin
+Depends: libc6, dpkg, wget, gnupg, coreutils, sed, grep, gzip, xz, tar, util-linux
+Description: debootstrap: puts a Shira system into a directory

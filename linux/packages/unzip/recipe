@@ -1,0 +1,21 @@
+version=6.0
+
+fetch() {
+    tarball "$SRC/unzip" \
+        "https://downloads.sourceforge.net/infozip/unzip60.tar.gz" \
+        "http://archive.ubuntu.com/ubuntu/pool/main/u/unzip/unzip_6.0.orig.tar.gz"
+}
+
+build() {
+    if [ ! -f "$BUILD/unzip/.emex64-built" ]; then
+        rm -rf "$BUILD/unzip"
+        cp -R "$SRC/unzip" "$BUILD/unzip"
+        $MAKE -C "$BUILD/unzip" -f unix/Makefile generic CC="$CC -std=gnu89" \
+            LOCAL_UNZIP="-DLARGE_FILE_SUPPORT -DZIP64_SUPPORT -DNO_LCHMOD"
+        touch "$BUILD/unzip/.emex64-built"
+    fi
+    stage unzip
+    $MAKE -C "$BUILD/unzip" -f unix/Makefile install CC="$CC -std=gnu89" \
+        prefix="$STAGE/usr" MANDIR="$STAGE/usr/share/man/man1"
+    unstage unzip
+}

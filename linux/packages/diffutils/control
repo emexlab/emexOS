@@ -1,0 +1,3 @@
+Section: utils
+Depends: libc6
+Description: diff, cmp, diff3 and sdiff

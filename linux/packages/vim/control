@@ -1,0 +1,4 @@
+Section: editors
+Depends: libc6, ncurses
+Provides: editor
+Description: the Vim editor (vim, vi)

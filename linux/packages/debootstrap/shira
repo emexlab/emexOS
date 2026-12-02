@@ -1,0 +1,49 @@
+mirror_style release
+download_style apt
+finddebs_style from-indices
+variants - minbase
+keyring /etc/apt/keyrings/emexlabs.gpg
+default_mirror https://emexlabs.org/apt
+
+work_out_debs () {
+	required="emex64-base"
+	base=""
+}
+
+first_stage_install () {
+	extract emex64-base $(without "$required" emex64-base)
+
+	mkdir -p "$TARGET/var/lib/dpkg"
+	: >"$TARGET/var/lib/dpkg/status"
+	: >"$TARGET/var/lib/dpkg/available"
+
+	setup_etc
+	setup_devices
+}
+
+second_stage_install () {
+	in_target /bin/true
+
+	setup_dynamic_devices
+	setup_proc
+	in_target ldconfig
+
+	DEBIAN_FRONTEND=noninteractive
+	export DEBIAN_FRONTEND
+
+	info UNPACKREQ "Unpacking required packages..."
+	smallyes '' | in_target dpkg --force-depends --unpack $(debfor emex64-base)
+	smallyes '' | in_target dpkg --force-depends --unpack $(debfor $(without "$required" emex64-base))
+
+	info CONFREQ "Configuring required packages..."
+	smallyes '' | in_target dpkg --force-depends --configure -a
+
+	if [ -n "$base" ]; then
+		info UNPACKBASE "Unpacking the base system..."
+		smallyes '' | in_target dpkg --force-depends --unpack $(debfor $base)
+		info CONFBASE "Configuring the base system..."
+		smallyes '' | in_target dpkg --force-depends --configure -a
+	fi
+
+	info BASESUCCESS "Base system installed successfully."
+}

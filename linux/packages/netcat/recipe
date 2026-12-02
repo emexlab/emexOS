@@ -1,0 +1,13 @@
+version=0.7.1
+
+fetch() {
+    tarball "$SRC/netcat" \
+        "https://downloads.sourceforge.net/project/netcat/netcat/$version/netcat-$version.tar.gz" \
+        "http://archive.ubuntu.com/ubuntu/pool/universe/n/netcat/netcat_$version.orig.tar.gz"
+}
+
+build() {
+    autotools netcat "CFLAGS=-O2 -std=gnu89" -- --disable-nls
+    ln -sf netcat "$SYSROOT/usr/bin/nc"
+    owns netcat usr/bin/nc
+}

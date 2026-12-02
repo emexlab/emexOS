@@ -1,0 +1,14 @@
+[Unit]
+Description=OpenSSH server
+After=network.target
+ConditionPathExists=/usr/bin/sshd
+
+[Service]
+ExecStartPre=/usr/bin/ssh-keygen -A
+ExecStart=/usr/bin/sshd -D
+ExecReload=/usr/bin/kill -HUP $MAINPID
+KillMode=process
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

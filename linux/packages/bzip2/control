@@ -1,0 +1,4 @@
+Section: utils
+Depends: libc6
+Provides: libbz2-1.0 (= ${version})
+Description: bzip2 and libbz2

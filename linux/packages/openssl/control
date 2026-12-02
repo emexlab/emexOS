@@ -1,0 +1,4 @@
+Section: utils
+Depends: libc6, zlib
+Provides: libssl3 (= ${version}), libssl3t64 (= ${version}), ca-certificates
+Description: TLS and cryptography, with the certificate authorities

@@ -1,0 +1,3 @@
+Section: shells
+Depends: bash
+Description: what Tab completes after a command in bash

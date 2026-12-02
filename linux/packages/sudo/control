@@ -1,0 +1,3 @@
+Section: admin
+Depends: libc6
+Description: commands as root for the sudo group

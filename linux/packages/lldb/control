@@ -1,0 +1,5 @@
+Section: devel
+Depends: libc6, libgcc, libedit
+Recommends: clang
+Provides: lldb-server, liblldb
+Description: lldb, the debugger of the LLVM project (lldb, lldb-server, liblldb)

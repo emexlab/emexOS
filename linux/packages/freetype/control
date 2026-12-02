@@ -1,0 +1,3 @@
+Section: libs
+Depends: libc6
+Description: FreeType: draws the letters of a font

@@ -1,0 +1,9 @@
+version=1
+
+build() {
+    stage isa-v22-support
+    mkdir -p "$STAGE/usr/share/isa-support"
+    echo "LA64-v22" > "$STAGE/usr/share/isa-support/v22"
+    touch -r "$HERE/packages/isa-v22-support/recipe" "$STAGE/usr/share/isa-support/v22"
+    unstage isa-v22-support
+}

@@ -1,0 +1,4 @@
+Section: utils
+Depends: libc6
+Description: tells what kind of file a file is
+ file, libmagic and its database of file types.

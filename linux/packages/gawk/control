@@ -1,0 +1,4 @@
+Section: interpreters
+Depends: libc6
+Provides: awk
+Description: GNU awk (awk is it)

@@ -1,0 +1,4 @@
+Section: admin
+Depends: libc6, libgcc, dpkg, gnupg, db, zlib, bzip2, xz, zstd, lz4, xxhash, openssl, systemd
+Provides: libapt-pkg7.0 (= ${version}), apt-utils (= ${version})
+Description: the package manager's front end

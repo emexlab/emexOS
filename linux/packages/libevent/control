@@ -1,0 +1,3 @@
+Section: libs
+Depends: libc6
+Description: libevent: waits for many files and sockets at once

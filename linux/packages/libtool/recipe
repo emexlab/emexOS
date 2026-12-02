@@ -1,0 +1,26 @@
+version=2.5.4
+
+fetch() {
+    gnu libtool "$version"
+    gnu m4 1.4.20
+}
+
+build() {
+    if [ ! -x "$BUILD/m4-host/src/m4" ]; then
+        rm -rf "$BUILD/m4-host"
+        mkdir -p "$BUILD/m4-host"
+        (cd "$BUILD/m4-host" &&
+            env -i PATH="$PATH" HOME="$HOME" "$SRC/m4/configure" --disable-nls &&
+            env -i PATH="$PATH" HOME="$HOME" $MAKE -j "$JOBS")
+    fi
+    hostm4=$BUILD/m4-host/src/m4
+    autotools libtool "M4=$hostm4" -- --disable-static
+    for f in "$SYSROOT/usr/bin/libtool" "$SYSROOT/usr/bin/libtoolize"; do
+        if grep -q -F -e "$TARGET-" -e "$hostm4" -e "$SYSROOT" "$f"; then
+            sed -e "s|$hostm4|/usr/bin/m4|g" -e "s|$GCC_PREFIX/$TARGET/bin/||g" \
+                -e "s|$GCC_PREFIX/bin/||g" -e "s|$TARGET-||g" -e "s|$SYSROOT||g" "$f" > "$f.new"
+            cat "$f.new" > "$f"
+            rm -f "$f.new"
+        fi
+    done
+}

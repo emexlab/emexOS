@@ -1,0 +1,4 @@
+Section: admin
+Depends: libc6, libxcrypt
+Provides: login, passwd (= 1:${version})
+Description: login, passwd, useradd and friends

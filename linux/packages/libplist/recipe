@@ -1,0 +1,10 @@
+version=2.7.0
+
+fetch() {
+    tarball "$SRC/libplist" \
+        "https://github.com/libimobiledevice/libplist/releases/download/$version/libplist-$version.tar.bz2"
+}
+
+build() {
+    autotools libplist -- --disable-static --without-cython
+}

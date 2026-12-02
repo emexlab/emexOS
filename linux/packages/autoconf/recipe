@@ -1,0 +1,24 @@
+version=2.72
+
+fetch() {
+    gnu autoconf "$version"
+    gnu m4 1.4.20
+}
+
+build() {
+    if [ ! -x "$BUILD/m4-host/src/m4" ]; then
+        rm -rf "$BUILD/m4-host"
+        mkdir -p "$BUILD/m4-host"
+        (cd "$BUILD/m4-host" &&
+            env -i PATH="$PATH" HOME="$HOME" "$SRC/m4/configure" --disable-nls &&
+            env -i PATH="$PATH" HOME="$HOME" $MAKE -j "$JOBS")
+    fi
+    hostm4=$BUILD/m4-host/src/m4
+    autotools autoconf "M4=$hostm4" --
+    grep -rl -F "$hostm4" "$SYSROOT/usr/bin" "$SYSROOT/usr/share/autoconf" 2>/dev/null |
+        while read -r f; do
+            sed "s|$hostm4|/usr/bin/m4|g" "$f" > "$f.new"
+            cat "$f.new" > "$f"
+            rm -f "$f.new"
+        done
+}

@@ -1,0 +1,3 @@
+Section: libs
+Depends: libc6, libplist
+Description: libtweakinject: loads tweaks into the programs they name

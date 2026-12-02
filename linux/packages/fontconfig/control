@@ -1,0 +1,3 @@
+Section: libs
+Depends: libc6, freetype, expat
+Description: fontconfig: finds and chooses fonts

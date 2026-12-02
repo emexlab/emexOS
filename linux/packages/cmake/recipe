@@ -1,0 +1,25 @@
+version=3.31.6
+
+fetch() {
+    tarball "$SRC/cmake" \
+        "https://github.com/Kitware/CMake/releases/download/v$version/cmake-$version.tar.gz" \
+        "https://cmake.org/files/v${version%.*}/cmake-$version.tar.gz"
+}
+
+build() {
+    perl -pi -e 's/CURL_NETRC_OPTION curl_netrc_level/long curl_netrc_level/' \
+        "$SRC/cmake/Source/cmCurl.cxx"
+    perl -pi -e 's/\bcurl_proxytype\b/long/' \
+        "$SRC/cmake/Source/CTest/cmCTestCurl.h" "$SRC/cmake/Source/CTest/cmCTestCurl.cxx"
+    if [ ! -f "$BUILD/cmake/build.ninja" ]; then
+        "$CMAKE" -G Ninja -S "$SRC/cmake" -B "$BUILD/cmake" \
+            -DCMAKE_TOOLCHAIN_FILE="$LLVM_TOOLCHAIN" -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX=/usr -DBUILD_TESTING=OFF -DBUILD_CursesDialog=OFF \
+            -DBUILD_QtDialog=OFF -DCMAKE_USE_OPENSSL=ON -DCMAKE_USE_SYSTEM_CURL=ON \
+            -DCMAKE_USE_SYSTEM_ZLIB=ON -DCMAKE_USE_SYSTEM_EXPAT=ON -DCMAKE_USE_SYSTEM_BZIP2=ON \
+            -DCMAKE_USE_SYSTEM_LIBLZMA=ON -DCMAKE_USE_SYSTEM_ZSTD=ON \
+            -DKWSYS_LFS_WORKS=1 -DKWSYS_LFS_WORKS__TRYRUN_OUTPUT=
+    fi
+    "$NINJA" -C "$BUILD/cmake" -j "$JOBS"
+    CMAKE_INSTALL_ALWAYS=1 DESTDIR="$SYSROOT" "$CMAKE" --install "$BUILD/cmake"
+}

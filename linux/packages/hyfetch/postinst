@@ -1,0 +1,4 @@
+#!/bin/sh
+
+python3 -m compileall -q /usr/share/hyfetch >/dev/null 2>&1 || true
+exit 0

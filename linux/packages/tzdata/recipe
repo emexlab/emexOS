@@ -1,0 +1,21 @@
+version=2025b
+
+fetch() {
+    tarball "$SRC/tzdata" "https://github.com/eggert/tz/archive/refs/tags/$version.tar.gz"
+}
+
+build() {
+    if [ ! -x "$BUILD/tzdata/zic" ]; then
+        rm -rf "$BUILD/tzdata"
+        cp -R "$SRC/tzdata" "$BUILD/tzdata"
+        (cd "$BUILD/tzdata" && env -i PATH="$PATH" HOME="$HOME" $MAKE CC="$HOSTCC" VERSION="$version" zic)
+    fi
+    stage tzdata
+    mkdir -p "$STAGE/usr/share/zoneinfo"
+    (cd "$BUILD/tzdata" && ./zic -b fat -d "$STAGE/usr/share/zoneinfo" \
+        africa antarctica asia australasia europe northamerica southamerica etcetera factory backward)
+    cp "$BUILD/tzdata/zone.tab" "$BUILD/tzdata/zone1970.tab" "$BUILD/tzdata/iso3166.tab" \
+        "$STAGE/usr/share/zoneinfo/"
+    find "$STAGE" -exec touch -h -r "$SRC/tzdata/NEWS" {} +
+    unstage tzdata
+}

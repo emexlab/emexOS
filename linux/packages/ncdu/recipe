@@ -1,0 +1,9 @@
+version=1.22
+
+fetch() {
+    tarball "$SRC/ncdu" "https://dev.yorhel.nl/download/ncdu-$version.tar.gz"
+}
+
+build() {
+    autotools ncdu --
+}

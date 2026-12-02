@@ -1,0 +1,3 @@
+Section: text
+Depends: libc6, ncurses
+Description: the pager

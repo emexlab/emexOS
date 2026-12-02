@@ -1,0 +1,44 @@
+version=3.12.9
+
+fetch() {
+    tarball "$SRC/python3" "https://www.python.org/ftp/python/$version/Python-$version.tar.xz"
+}
+
+build() {
+    host=$BUILD/python3-host
+    hostpy=$host/python.exe
+    [ -f "$hostpy" ] || hostpy=$host/python
+    if [ ! -f "$host/.emex64-built" ]; then
+        rm -rf "$host"
+        mkdir -p "$host"
+        (cd "$host" &&
+            env -i PATH="$PATH" HOME="$HOME" "$SRC/python3/configure" \
+                --without-ensurepip --disable-test-modules \
+                py_cv_module__ssl=n/a py_cv_module__hashlib=n/a py_cv_module__tkinter=n/a)
+        (cd "$host" && env -i PATH="$PATH" HOME="$HOME" $MAKE -k -j "$JOBS") || true
+        hostpy=$host/python.exe
+        [ -f "$hostpy" ] || hostpy=$host/python
+        "$hostpy" -c 'import math, struct, binascii, select'
+        touch "$host/.emex64-built"
+    fi
+
+    if [ ! -f "$BUILD/python3/Makefile" ]; then
+        mkdir -p "$BUILD/python3"
+        (cd "$BUILD/python3" && env $XENV "$SRC/python3/configure" $XCONF \
+            --with-build-python="$hostpy" --without-ensurepip --disable-test-modules \
+            --enable-ipv6 ac_cv_file__dev_ptmx=yes ac_cv_file__dev_ptc=no \
+            ac_cv_buggy_getaddrinfo=no)
+    fi
+    $MAKE -C "$BUILD/python3" -j "$JOBS"
+    if [ ! -f "$MANIFESTS/lists/python3" ] ||
+       [ -n "$(find "$BUILD/python3" -maxdepth 1 -name python -newer "$MANIFESTS/lists/python3")" ]; then
+        stage python3
+        $MAKE -C "$BUILD/python3" install DESTDIR="$STAGE"
+        lib=$STAGE/usr/lib/python${version%.*}
+        rm -rf "$lib/test" "$lib"/*/test "$lib"/*/tests "$lib/idlelib" "$lib/tkinter" \
+            "$lib/turtledemo" "$lib"/config-*/libpython*.a
+        ln -sf python3 "$STAGE/usr/bin/python"
+        rm -rf "$SYSROOT/usr/lib/python${version%.*}"
+        unstage python3
+    fi
+}

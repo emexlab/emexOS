@@ -1,0 +1,4 @@
+Section: utils
+Depends: libc6
+Provides: libzstd1 (= ${version})
+Description: zstd and libzstd

@@ -1,0 +1,4 @@
+Section: devel
+Depends: libc6, libgcc, libgcc-dev, glibc-dev, clang
+Provides: g++, cpp, c-compiler, c++-compiler
+Description: the GNU C and C++ compilers (cc is gcc)

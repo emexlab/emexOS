@@ -1,0 +1,3 @@
+Section: libs
+Depends: libc6
+Description: libplist: reads and writes property lists

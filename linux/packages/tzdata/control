@@ -1,0 +1,3 @@
+Section: localization
+Description: the time zones (/usr/share/zoneinfo)
+ timedatectl set-timezone Europe/Berlin sets the system to one.

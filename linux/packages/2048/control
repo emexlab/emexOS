@@ -1,0 +1,3 @@
+Section: games
+Depends: libc6
+Description: the 2048 game for the terminal

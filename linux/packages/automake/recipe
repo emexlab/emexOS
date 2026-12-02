@@ -1,0 +1,10 @@
+version=1.17
+
+fetch() {
+    gnu automake "$version"
+}
+
+build() {
+    autotools automake -- am_cv_autoconf_installed=yes am_cv_autoconf_works=yes \
+        am_cv_autoconf_version=2.72
+}

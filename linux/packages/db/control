@@ -1,0 +1,4 @@
+Section: libs
+Depends: libc6
+Provides: libdb5.3t64 (= ${version}), libdb5.3 (= ${version})
+Description: Berkeley DB

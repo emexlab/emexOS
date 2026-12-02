@@ -1,0 +1,3 @@
+Section: shells
+Depends: libc6, libgcc, ncurses
+Description: the friendly interactive shell

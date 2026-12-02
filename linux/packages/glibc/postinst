@@ -1,0 +1,10 @@
+#!/bin/sh
+set -e
+if [ "$1" = configure ]; then
+    if ! localedef --list-archive 2>/dev/null | grep -qx 'C.utf8'; then
+        mkdir -p /usr/lib/locale
+        I18NPATH=/usr/share/i18n localedef -c -i C -f UTF-8 C.UTF-8 ||
+            [ $? = 1 ] || echo "glibc: the locale C.UTF-8 could not be made" >&2
+    fi
+fi
+exit 0

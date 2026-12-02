@@ -1,0 +1,5 @@
+Section: doc
+Depends: libc6, less
+Provides: man
+Description: man, apropos and whatis (mandoc)
+ Reads the manual pages in /usr/share/man and formats them itself.

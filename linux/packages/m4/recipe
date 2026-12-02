@@ -1,0 +1,9 @@
+version=1.4.20
+
+fetch() {
+    gnu m4 "$version"
+}
+
+build() {
+    autotools m4 -- --disable-nls
+}

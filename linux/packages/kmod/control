@@ -1,0 +1,4 @@
+Section: admin
+Depends: libc6
+Provides: libkmod2 (= ${version})
+Description: the kernel's modules: modprobe, insmod, lsmod, depmod

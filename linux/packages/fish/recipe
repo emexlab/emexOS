@@ -1,0 +1,24 @@
+version=3.7.1
+
+fetch() {
+    tarball "$SRC/fish" \
+        "https://github.com/fish-shell/fish-shell/releases/download/$version/fish-$version.tar.xz"
+}
+
+build() {
+    sed -i.orig -e '/cmake_policy(SET CMP0037 OLD)/d' \
+        -e '/add_custom_target(test DEPENDS fish_run_tests)/d' "$SRC/fish/cmake/Tests.cmake"
+    if [ ! -f "$BUILD/fish/build.ninja" ] ||
+       ! grep -q 'EMEX64_FISH_CONFIG.*=3' "$BUILD/fish/CMakeCache.txt"; then
+        "$CMAKE" -G Ninja -S "$SRC/fish" -B "$BUILD/fish" \
+            -DCMAKE_TOOLCHAIN_FILE="$LLVM_TOOLCHAIN" -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX=/usr -DCMAKE_INSTALL_SYSCONFDIR=/etc \
+            -DBUILD_DOCS=OFF -DWITH_GETTEXT=OFF -DFISH_USE_SYSTEM_PCRE2=OFF \
+            -DCURSES_NEED_NCURSES=ON -DCURSES_NEED_WIDE=OFF \
+            -DCURSES_HAVE_CURSES_H=1 -DCURSES_HAVE_NCURSES_H=1 -DEMEX64_FISH_CONFIG=3 \
+            -DCMAKE_CXX_FLAGS_RELEASE="-O3 -DNDEBUG -DNCURSES_ENABLE_STDBOOL_H=1" \
+            -DCMAKE_POLICY_VERSION_MINIMUM=3.5
+    fi
+    "$NINJA" -C "$BUILD/fish" -j "$JOBS" fish fish_indent fish_key_reader build_fish_pc
+    CMAKE_INSTALL_ALWAYS=1 DESTDIR="$SYSROOT" "$CMAKE" --install "$BUILD/fish"
+}

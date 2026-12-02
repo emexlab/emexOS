@@ -1,0 +1,4 @@
+Section: libs
+Depends: libc6
+Provides: libgpg-error0 (= ${version})
+Description: GnuPG's error codes

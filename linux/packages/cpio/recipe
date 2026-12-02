@@ -1,0 +1,9 @@
+version=2.15
+
+fetch() {
+    gnu cpio "$version"
+}
+
+build() {
+    autotools cpio "CFLAGS=-O2 -std=gnu17" -- --disable-nls --enable-mt=no --bindir=/usr/bin
+}

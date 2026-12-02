@@ -1,0 +1,15 @@
+version=0.5
+
+build() {
+    L=$HERE/local/libhook
+    ls "$L"/src/*.c > /dev/null 2>&1 || { echo "no sources at $L/src" >&2; exit 1; }
+    ls "$L"/include/libhook/*.h > /dev/null 2>&1 || { echo "no headers at $L/include/libhook" >&2; exit 1; }
+
+    stage libhook
+    mkdir -p "$STAGE/usr/lib" "$STAGE/usr/include"
+    $CC -fPIC -shared -O2 -I"$L/include" -I"$L/src" -Wl,-soname,libhook.so \
+        -o "$STAGE/usr/lib/libhook.so" "$L"/src/*.c
+    cp -R "$L/include/libhook" "$STAGE/usr/include/libhook"
+    find "$STAGE/usr/include/libhook" -name .DS_Store -exec rm -f {} +
+    unstage libhook
+}

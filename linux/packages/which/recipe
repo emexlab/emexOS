@@ -1,0 +1,9 @@
+version=2.21
+
+fetch() {
+    gnu which "$version"
+}
+
+build() {
+    autotools which "CFLAGS=-O2 -std=gnu17" --
+}

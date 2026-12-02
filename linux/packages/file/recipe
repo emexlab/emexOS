@@ -1,0 +1,39 @@
+version=5.46
+
+fetch() {
+    tarball "$SRC/file" \
+        "https://astron.com/pub/file/file-$version.tar.gz" \
+        "http://ftp.astron.com/pub/file/file-$version.tar.gz"
+}
+
+build() {
+    magic=$SRC/file/magic/Magdir
+    if ! grep -q emex64 "$magic/elf"; then
+        awk '{ print } /^>18\tleshort\t\t259\t/ { print ">18\tleshort\t\t0xe64\t\temex64," }' \
+            "$magic/elf" > "$magic/elf.new"
+        grep -q emex64 "$magic/elf.new" || { echo "file: its ELF machines are not where they were" >&2; exit 1; }
+        mv "$magic/elf.new" "$magic/elf"
+    fi
+    if ! grep -q emex64 "$magic/coff"; then
+        awk '/^>0\tuleshort\t\t0x0ebc\t/ { print ">0\tuleshort\t\t0x0e64\temex64" } { print }' \
+            "$magic/coff" > "$magic/coff.new"
+        grep -q emex64 "$magic/coff.new" || { echo "file: its PE machines are not where they were" >&2; exit 1; }
+        mv "$magic/coff.new" "$magic/coff"
+    fi
+    host=$BUILD/file-host
+    if [ ! -f "$host/.emex64-built" ]; then
+        rm -rf "$host"
+        mkdir -p "$host"
+        (cd "$host" &&
+            env -i PATH="$PATH" HOME="$HOME" "$SRC/file/configure" --disable-shared \
+                --disable-libseccomp --disable-zlib --disable-bzlib --disable-xzlib \
+                --disable-zstdlib --disable-lzlib &&
+            env -i PATH="$PATH" HOME="$HOME" $MAKE -j "$JOBS")
+        "$host/src/file" --version
+        touch "$host/.emex64-built"
+    fi
+    PATH=$host/src:$PATH
+    export PATH
+    autotools file -- --disable-static --disable-libseccomp --disable-bzlib \
+        --disable-xzlib --disable-zstdlib --disable-lzlib
+}

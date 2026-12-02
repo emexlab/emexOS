@@ -1,0 +1,2 @@
+Provides: libstdc++-dev
+Description: the links programs are linked against GCC's runtime libraries with

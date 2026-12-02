@@ -1,0 +1,4 @@
+Section: libs
+Depends: libc6
+Provides: libgcc-s1, libstdc++6, libatomic1
+Description: GCC's runtime libraries: libgcc_s, libstdc++, libatomic

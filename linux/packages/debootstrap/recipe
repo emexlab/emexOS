@@ -1,0 +1,24 @@
+version=1.0.141
+
+fetch() {
+    tarball "$SRC/debootstrap" \
+        "https://deb.debian.org/debian/pool/main/d/debootstrap/debootstrap_$version.tar.gz" \
+        "https://salsa.debian.org/installer-team/debootstrap/-/archive/$version/debootstrap-$version.tar.gz"
+}
+
+build() {
+    $CC -O2 -std=gnu11 -o "$BUILD/debootstrap-pkgdetails" "$HERE/packages/debootstrap/pkgdetails.c"
+    stage debootstrap
+    mkdir -p "$STAGE/usr/lib/debootstrap"
+    cp "$BUILD/debootstrap-pkgdetails" "$STAGE/usr/lib/debootstrap/pkgdetails"
+    chmod 755 "$STAGE/usr/lib/debootstrap/pkgdetails"
+    mkdir -p "$STAGE/usr/sbin" "$STAGE/usr/share/debootstrap/scripts" "$STAGE/usr/share/man/man8"
+    sed -e "s/@VERSION@/$version/g" "$SRC/debootstrap/debootstrap" > "$STAGE/usr/sbin/debootstrap"
+    chmod 755 "$STAGE/usr/sbin/debootstrap"
+    cp "$SRC/debootstrap/functions" "$STAGE/usr/share/debootstrap/functions"
+    cp -R "$SRC/debootstrap/scripts/." "$STAGE/usr/share/debootstrap/scripts/"
+    cp "$HERE/packages/debootstrap/shira" "$STAGE/usr/share/debootstrap/scripts/shira"
+    chmod 644 "$STAGE/usr/share/debootstrap/functions" "$STAGE/usr/share/debootstrap/scripts/shira"
+    cp "$SRC/debootstrap/debootstrap.8" "$STAGE/usr/share/man/man8/debootstrap.8"
+    unstage debootstrap
+}

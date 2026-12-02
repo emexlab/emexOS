@@ -1,0 +1,19 @@
+version=24.09
+
+fetch() {
+    tarball "$SRC/7zip" "https://github.com/ip7z/7zip/archive/refs/tags/$version.tar.gz"
+}
+
+build() {
+    if [ ! -f "$BUILD/7zip/.emex64-built" ]; then
+        rm -rf "$BUILD/7zip"
+        cp -R "$SRC/7zip" "$BUILD/7zip"
+        $MAKE -C "$BUILD/7zip/CPP/7zip/Bundles/Alone2" -f ../../cmpl_gcc.mak -j "$JOBS" \
+            CROSS_COMPILE="$TARGET-" CFLAGS_WARN_WALL=-Wall
+        touch "$BUILD/7zip/.emex64-built"
+    fi
+    mkdir -p "$SYSROOT/usr/bin"
+    cp -p "$BUILD/7zip/CPP/7zip/Bundles/Alone2/b/g/7zz" "$SYSROOT/usr/bin/7zz"
+    chmod 755 "$SYSROOT/usr/bin/7zz"
+    ln -sf 7zz "$SYSROOT/usr/bin/7z"
+}

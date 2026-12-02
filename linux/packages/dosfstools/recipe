@@ -1,0 +1,10 @@
+version=4.2
+
+fetch() {
+    tarball "$SRC/dosfstools" \
+        "https://github.com/dosfstools/dosfstools/releases/download/v$version/dosfstools-$version.tar.gz"
+}
+
+build() {
+    autotools dosfstools -- --sbindir=/usr/sbin --enable-compat-symlinks --without-iconv
+}

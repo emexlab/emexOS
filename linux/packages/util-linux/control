@@ -1,0 +1,4 @@
+Section: utils
+Depends: libc6, ncurses
+Provides: libblkid1 (= ${version}), libmount1 (= ${version}), libuuid1 (= ${version}), libsmartcols1 (= ${version}), libfdisk1 (= ${version}), mount (= ${version}), fdisk, bsdutils
+Description: mount, fdisk, lsblk and the other system tools

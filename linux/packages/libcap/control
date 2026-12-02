@@ -1,0 +1,4 @@
+Section: libs
+Depends: libc6
+Provides: libcap2 (= 1:${version}), libcap2-bin
+Description: POSIX capabilities

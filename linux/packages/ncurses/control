@@ -1,0 +1,4 @@
+Section: libs
+Depends: libc6
+Provides: libncursesw6 (= ${version}), libtinfo6 (= ${version}), ncurses-base, ncurses-bin
+Description: terminal handling, with the terminal descriptions

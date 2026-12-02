@@ -1,0 +1,4 @@
+Section: admin
+Depends: libc6, ncurses
+Provides: libproc2-0
+Description: ps, top, free and the other /proc tools

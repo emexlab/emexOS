@@ -1,0 +1,11 @@
+version=1.9.31
+
+fetch() {
+    tarball "$SRC/pv" \
+        "https://www.ivarch.com/programs/sources/pv-$version.tar.gz" \
+        "https://codeberg.org/ivarch/pv/releases/download/v$version/pv-$version.tar.gz"
+}
+
+build() {
+    autotools pv -- --disable-nls
+}

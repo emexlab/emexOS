@@ -1,0 +1,9 @@
+version=1.9
+
+fetch() {
+    gnu time "$version"
+}
+
+build() {
+    autotools time "CFLAGS=-O2 -std=gnu17 -include string.h" --
+}

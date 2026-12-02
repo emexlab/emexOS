@@ -1,0 +1,3 @@
+Section: net
+Depends: libc6, zlib
+Description: copies files between machines, only what has changed

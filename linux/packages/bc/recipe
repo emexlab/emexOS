@@ -1,0 +1,19 @@
+version=7.0.3
+
+fetch() {
+    tarball "$SRC/bc" "https://github.com/gavinhoward/bc/releases/download/$version/bc-$version.tar.xz"
+}
+
+build() {
+    if [ ! -f "$BUILD/bc/.emex64-built" ]; then
+        rm -rf "$BUILD/bc"
+        cp -R "$SRC/bc" "$BUILD/bc"
+        (cd "$BUILD/bc" && env CC="$CC" HOSTCC="$HOSTCC" CFLAGS="-O2 -std=c11" HOSTCFLAGS=-O2 PREFIX=/usr \
+            ./configure.sh --disable-generated-tests --disable-nls --disable-man-pages)
+        $MAKE -C "$BUILD/bc" -j "$JOBS"
+        touch "$BUILD/bc/.emex64-built"
+    fi
+    stage bc
+    $MAKE -C "$BUILD/bc" install DESTDIR="$STAGE"
+    unstage bc
+}

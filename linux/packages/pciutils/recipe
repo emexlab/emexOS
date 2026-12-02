@@ -1,0 +1,29 @@
+version=3.13.0
+
+fetch() {
+    tarball "$SRC/pciutils" \
+        "https://mirrors.edge.kernel.org/pub/software/utils/pciutils/pciutils-$version.tar.xz" \
+        "https://mj.ucw.cz/download/linux/pci/pciutils-$version.tar.gz"
+}
+
+build() {
+    opts="HOST=emex64-linux CROSS_COMPILE=$TARGET- ZLIB=no DNS=no SHARED=no LIBKMOD=no HWDB=no PREFIX=/usr SBINDIR=/usr/sbin SHAREDIR=/usr/share/misc MANDIR=/usr/share/man"
+    if [ ! -f "$BUILD/pciutils/.emex64-built" ]; then
+        rm -rf "$BUILD/pciutils"
+        cp -R "$SRC/pciutils" "$BUILD/pciutils"
+        printf '%s\n' \
+            'e640  emexLabs' \
+            '	0001  emex64 SATA controller' \
+            '	0002  emex64 USB host controller' \
+            '	0003  emex64 display' \
+            '	0004  emex64 network controller' \
+            '	0005  emex64 sound card' \
+            '	1af4  emex64 virtio device' >> "$BUILD/pciutils/pci.ids"
+        $MAKE -C "$BUILD/pciutils" -j "$JOBS" CC="$CC" AR="$TARGET-ar" RANLIB="$TARGET-ranlib" $opts
+        touch "$BUILD/pciutils/.emex64-built"
+    fi
+    stage pciutils
+    $MAKE -C "$BUILD/pciutils" install CC="$CC" AR="$TARGET-ar" RANLIB="$TARGET-ranlib" $opts \
+        DESTDIR="$STAGE" STRIP=
+    unstage pciutils
+}

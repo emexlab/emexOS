@@ -1,0 +1,4 @@
+Section: net
+Depends: libc6, ncurses
+Provides: inetutils-telnet (= 2:${version}), inetutils-ping, inetutils-traceroute
+Description: ping, traceroute, telnet, ftp and friends

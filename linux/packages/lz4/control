@@ -1,0 +1,4 @@
+Section: libs
+Depends: libc6
+Provides: liblz4-1 (= ${version})
+Description: the LZ4 compression library

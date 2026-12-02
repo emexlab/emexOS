@@ -1,0 +1,3 @@
+Section: utils
+Depends: libc6, ncurses, libxcrypt
+Description: GNU screen: several terminals in one, that stay when their window closes

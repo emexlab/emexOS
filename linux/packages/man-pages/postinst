@@ -1,0 +1,2 @@
+#!/bin/sh
+makewhatis /usr/share/man >/dev/null 2>&1 || true

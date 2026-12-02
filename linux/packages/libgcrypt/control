@@ -1,0 +1,4 @@
+Section: libs
+Depends: libc6, libgpg-error
+Provides: libgcrypt20 (= ${version})
+Description: GnuPG's cryptography library

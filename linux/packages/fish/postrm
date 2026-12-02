@@ -1,0 +1,6 @@
+#!/bin/sh
+set -e
+if [ "$1" = remove ] && [ -f /etc/shells ]; then
+    sed -i "\\|^/usr/bin/fish\$|d" /etc/shells
+fi
+exit 0

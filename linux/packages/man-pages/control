@@ -1,0 +1,4 @@
+Section: doc
+Depends: mandoc
+Description: the Linux manual pages: system calls, the C library, devices, formats
+ What man 2 mmap and man 3 printf show. man itself is mandoc.

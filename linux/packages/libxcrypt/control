@@ -1,0 +1,4 @@
+Section: libs
+Depends: libc6
+Provides: libcrypt1 (= 1:${version})
+Description: password hashing (libcrypt)

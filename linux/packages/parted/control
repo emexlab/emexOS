@@ -1,0 +1,3 @@
+Section: admin
+Depends: libc6, util-linux
+Description: GNU parted: makes and changes a disk's partitions

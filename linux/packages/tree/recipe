@@ -1,0 +1,19 @@
+version=2.2.1
+
+fetch() {
+    tarball "$SRC/tree" \
+        "https://gitlab.com/OldManProgrammer/unix-tree/-/archive/$version/unix-tree-$version.tar.gz" \
+        "https://github.com/Old-Man-Programmer/tree/archive/refs/tags/$version.tar.gz"
+}
+
+build() {
+    if [ ! -f "$BUILD/tree/.emex64-built" ]; then
+        rm -rf "$BUILD/tree"
+        cp -R "$SRC/tree" "$BUILD/tree"
+        $MAKE -C "$BUILD/tree" -j "$JOBS" CC="$CC" tree
+        touch "$BUILD/tree/.emex64-built"
+    fi
+    mkdir -p "$SYSROOT/usr/bin"
+    cp -p "$BUILD/tree/tree" "$SYSROOT/usr/bin/tree"
+    chmod 755 "$SYSROOT/usr/bin/tree"
+}

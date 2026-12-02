@@ -1,0 +1,51 @@
+version=39
+
+fetch() {
+    tarball "$SRC/efivar" "https://github.com/rhboot/efivar/archive/refs/tags/$version.tar.gz"
+}
+
+build() {
+    P=$HERE/packages/efivar
+    B=$BUILD/efivar/src
+    if [ ! -f "$BUILD/efivar/.emex64-built" ]; then
+        rm -rf "$BUILD/efivar"
+        cp -R "$SRC/efivar" "$BUILD/efivar"
+        cp "$P/guid-symbols.c" "$B/guid-symbols.c"
+        cp "$P/efivar-guids.h" "$B/include/efivar/efivar-guids.h"
+        for f in efivar efiboot; do
+            sed -e "s,@@VERSION@@,$version,g" -e "s,@@LIBDIR@@,/usr/lib,g" -e "s,@@PREFIX@@,/usr,g" \
+                -e "s,@@EXEC_PREFIX@@,/usr,g" -e "s,@@INCLUDEDIR@@,/usr/include,g" "$B/$f.pc.in" > "$B/$f.pc"
+            sed -e "s,@@VERSION@@,$version,g" "$B/lib$f.map.in" > "$B/lib$f.map"
+        done
+        F="-O2 -std=gnu11 -funsigned-char -fvisibility=hidden -D_GNU_SOURCE -D_FILE_OFFSET_BITS=64 -DLIBEFIVAR_VERSION=$version -Iinclude"
+        (cd "$B" &&
+            $CC $F -fPIC -shared -Wl,-soname,libefivar.so.1 -Wl,--version-script=libefivar.map \
+                -o libefivar.so.1.$version \
+                crc32.c dp.c dp-acpi.c dp-hw.c dp-media.c dp-message.c efivarfs.c error.c export.c \
+                guid.c guid-symbols.c lib.c vars.c time.c -ldl &&
+            ln -sf libefivar.so.1.$version libefivar.so.1 &&
+            ln -sf libefivar.so.1.$version libefivar.so &&
+            $CC $F -fPIC -shared -Wl,-soname,libefiboot.so.1 -Wl,--version-script=libefiboot.map \
+                -o libefiboot.so.1.$version \
+                crc32.c creator.c disk.c gpt.c loadopt.c path-helpers.c linux.c linux-*.c -L. -lefivar &&
+            ln -sf libefiboot.so.1.$version libefiboot.so.1 &&
+            ln -sf libefiboot.so.1.$version libefiboot.so &&
+            $CC $F -fPIE -o efivar efivar.c guid.c util.c -L. -lefivar -ldl)
+        touch "$BUILD/efivar/.emex64-built"
+    fi
+    stage efivar
+    mkdir -p "$STAGE/usr/lib/pkgconfig" "$STAGE/usr/include/efivar" "$STAGE/usr/bin"
+    for l in libefivar libefiboot; do
+        cp "$B/$l.so.1.$version" "$STAGE/usr/lib/$l.so.1.$version"
+        chmod 755 "$STAGE/usr/lib/$l.so.1.$version"
+        ln -s "$l.so.1.$version" "$STAGE/usr/lib/$l.so.1"
+        ln -s "$l.so.1.$version" "$STAGE/usr/lib/$l.so"
+    done
+    cp "$B/efivar.pc" "$B/efiboot.pc" "$STAGE/usr/lib/pkgconfig/"
+    for h in efiboot-creator.h efiboot-loadopt.h efiboot.h efivar-dp.h efivar-guids.h efivar-time.h efivar-types.h efivar.h; do
+        cp "$B/include/efivar/$h" "$STAGE/usr/include/efivar/$h"
+    done
+    cp "$B/efivar" "$STAGE/usr/bin/efivar"
+    chmod 755 "$STAGE/usr/bin/efivar"
+    unstage efivar
+}

@@ -1,0 +1,29 @@
+version=9.1.1000
+
+fetch() {
+    tarball "$SRC/vim" "https://github.com/vim/vim/archive/refs/tags/v$version.tar.gz"
+}
+
+build() {
+    if [ ! -f "$BUILD/vim/.emex64-built" ]; then
+        rm -rf "$BUILD/vim"
+        cp -R "$SRC/vim" "$BUILD/vim"
+        (cd "$BUILD/vim" && env $XENV vim_cv_toupper_broken=no vim_cv_terminfo=yes \
+            vim_cv_tgetent=zero vim_cv_tty_group=world vim_cv_tty_mode=0620 \
+            vim_cv_getcwd_broken=no vim_cv_stat_ignores_slash=no \
+            vim_cv_memmove_handles_overlap=yes vim_cv_bcopy_handles_overlap=yes \
+            vim_cv_memcpy_handles_overlap=yes vim_cv_timer_create=yes \
+            vim_cv_timer_create_with_lrt=no vim_cv_uname_output=Linux \
+            ac_cv_sizeof_int=4 ac_cv_small_wchar_t=no \
+            ./configure $XCONF --with-features=huge --with-tlib=ncursesw --enable-multibyte \
+                --enable-gui=no --without-x --disable-nls --disable-gpm --disable-sysmouse \
+                --disable-netbeans --disable-canberra --disable-libsodium --disable-selinux \
+                --disable-xattr --disable-acl --with-compiledby=emexLabs)
+        $MAKE -C "$BUILD/vim" -j "$JOBS"
+        touch "$BUILD/vim/.emex64-built"
+    fi
+    stage vim
+    $MAKE -C "$BUILD/vim" install DESTDIR="$STAGE" STRIP="$TARGET-strip"
+    ln -sf vim "$STAGE/usr/bin/vi"
+    unstage vim
+}

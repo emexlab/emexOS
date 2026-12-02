@@ -1,0 +1,4 @@
+Section: libs
+Depends: libc6
+Provides: zlib1g (= 1:${version})
+Description: the compression library

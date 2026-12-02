@@ -1,0 +1,4 @@
+Section: libs
+Depends: libc6
+Provides: libmd0 (= ${version})
+Description: message digest functions

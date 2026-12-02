@@ -1,0 +1,3 @@
+Section: libs
+Provides: libc6 (= ${version}), libc-bin (= ${version})
+Description: the GNU C library

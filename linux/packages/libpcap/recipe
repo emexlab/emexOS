@@ -1,0 +1,11 @@
+version=1.10.5
+
+fetch() {
+    tarball "$SRC/libpcap" \
+        "https://www.tcpdump.org/release/libpcap-$version.tar.xz"
+}
+
+build() {
+    autotools libpcap -- --with-pcap=linux --without-libnl --disable-usb --disable-netmap \
+        --disable-bluetooth --disable-dbus --disable-rdma
+}

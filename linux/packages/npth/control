@@ -1,0 +1,4 @@
+Section: libs
+Depends: libc6
+Provides: libnpth0t64 (= ${version})
+Description: GnuPG's threads

@@ -1,0 +1,25 @@
+version=2.49.0
+
+fetch() {
+    tarball "$SRC/git" \
+        "https://mirrors.edge.kernel.org/pub/software/scm/git/git-$version.tar.xz" \
+        "https://www.kernel.org/pub/software/scm/git/git-$version.tar.xz"
+}
+
+build() {
+    if [ ! -f "$BUILD/git/.emex64-built" ]; then
+        rm -rf "$BUILD/git"
+        cp -R "$SRC/git" "$BUILD/git"
+    fi
+    set -- CC=$CC AR=$TARGET-ar STRIP=$TARGET-strip HOSTCC="$HOSTCC" \
+        uname_S=Linux uname_M=emex64e uname_O=GNU/Linux uname_R=6.18 uname_V=1 \
+        prefix=/usr gitexecdir=/usr/lib/git-core sysconfdir=/etc \
+        CURLDIR="$SYSROOT/usr" CURL_LDFLAGS=-lcurl \
+        NO_GETTEXT=1 NO_TCLTK=1 NO_PERL=1 NO_PYTHON=1 NO_INSTALL_HARDLINKS=1 \
+        INSTALL_SYMLINKS=1 SHELL_PATH=/bin/sh CFLAGS=-O2
+    $MAKE -C "$BUILD/git" -j "$JOBS" "$@" all
+    touch "$BUILD/git/.emex64-built"
+    stage git
+    $MAKE -C "$BUILD/git" "$@" DESTDIR="$STAGE" install
+    unstage git
+}

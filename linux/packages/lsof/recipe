@@ -1,0 +1,10 @@
+version=4.99.5
+
+fetch() {
+    tarball "$SRC/lsof" \
+        "https://github.com/lsof-org/lsof/releases/download/$version/lsof-$version.tar.gz"
+}
+
+build() {
+    autotools lsof -- --disable-liblsof --without-libtirpc --without-selinux
+}

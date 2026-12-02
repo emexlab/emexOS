@@ -1,0 +1,36 @@
+version=1.7.0
+needs="freetype fontconfig"
+
+fetch() {
+    tarball "$SRC/fbterm" \
+        "https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/fbterm/fbterm-$version.tar.gz" \
+        "http://archive.ubuntu.com/ubuntu/pool/universe/f/fbterm/fbterm_1.7.orig.tar.gz"
+}
+
+build() {
+    key=$(cksum < "$HERE/packages/fbterm/colors.py")
+    if [ "$(cat "$BUILD/fbterm/.emex64-built" 2>/dev/null)" != "$key" ]; then
+        rm -rf "$BUILD/fbterm"
+        cp -pR "$SRC/fbterm" "$BUILD/fbterm"
+        la64_config_sub "$BUILD/fbterm/config.sub" 2>/dev/null || true
+        "$PYTHON" "$HERE/packages/fbterm/colors.py" "$BUILD/fbterm/src/lib/vterm_action.cpp"
+        (cd "$BUILD/fbterm" && env $XENV "CXXFLAGS=-O2 -std=gnu++98 -fpermissive -include sys/select.h -include sys/time.h" \
+            ./configure $XCONF --disable-gpm --disable-vesa \
+                ac_cv_func_malloc_0_nonnull=yes ac_cv_func_realloc_0_nonnull=yes)
+        $MAKE -C "$BUILD/fbterm" -j "$JOBS" AR="$TARGET-ar"
+        echo "$key" > "$BUILD/fbterm/.emex64-built"
+    fi
+    stage fbterm
+    mkdir -p "$STAGE/usr/bin" "$STAGE/usr/share/man/man1" "$STAGE/usr/share/terminfo"
+    cp -p "$BUILD/fbterm/src/fbterm" "$STAGE/usr/bin/fbterm"
+    chmod 755 "$STAGE/usr/bin/fbterm"
+    cp "$BUILD/fbterm/doc/fbterm.1" "$STAGE/usr/share/man/man1/" 2>/dev/null || true
+    tic -o "$STAGE/usr/share/terminfo" "$BUILD/fbterm/terminfo/fbterm"
+    mkdir -p "$STAGE/etc/profile.d"
+    cp -p "$HERE/packages/fbterm/fbterm.sh" "$STAGE/etc/profile.d/fbterm.sh"
+    mkdir -p "$STAGE/usr/lib/fbterm" "$STAGE/usr/lib/systemd/system/getty@tty1.service.d"
+    cp -p "$HERE/packages/fbterm/login" "$STAGE/usr/lib/fbterm/login"
+    chmod 755 "$STAGE/usr/lib/fbterm/login"
+    cp -p "$HERE/packages/fbterm/getty.conf" "$STAGE/usr/lib/systemd/system/getty@tty1.service.d/fbterm.conf"
+    unstage fbterm
+}

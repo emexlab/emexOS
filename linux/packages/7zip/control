@@ -1,0 +1,5 @@
+Section: utils
+Depends: libc6, libgcc
+Description: the 7-Zip archiver (7zz, 7z)
+ Makes and takes apart 7z, zip, tar, gzip, bzip2 and xz archives, and takes
+ apart many more, RAR among them.

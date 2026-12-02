@@ -1,0 +1,3 @@
+Section: utils
+Depends: bash, coreutils, sed, gawk, procps
+Description: what system this is, in a picture and a list

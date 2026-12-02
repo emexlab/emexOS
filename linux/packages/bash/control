@@ -1,0 +1,3 @@
+Section: shells
+Depends: libc6, ncurses
+Description: the GNU Bourne Again shell (/bin/sh is it)

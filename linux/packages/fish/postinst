@@ -1,0 +1,6 @@
+#!/bin/sh
+set -e
+if [ "$1" = configure ] && [ -f /etc/shells ] && ! grep -qx /usr/bin/fish /etc/shells; then
+    echo /usr/bin/fish >> /etc/shells
+fi
+exit 0

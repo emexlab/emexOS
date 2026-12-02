@@ -1,0 +1,29 @@
+#!/bin/sh
+set -e
+need=23
+
+case "$1" in
+install|upgrade) ;;
+*) exit 0 ;;
+esac
+
+have=
+if [ -r /proc/cpuinfo ]; then
+    while read -r key sep value rest; do
+        if [ "$key" = isa ]; then
+            have=${value#LA64-v}
+            break
+        fi
+    done < /proc/cpuinfo
+fi
+
+case "$have" in
+''|*[!0-9]*) exit 0 ;;
+esac
+
+if [ "$have" -lt "$need" ]; then
+    echo "isa-v23-support: this CPU runs LA64-v$have, what is being installed needs LA64-v$need." >&2
+    echo "isa-v23-support: it stays off this machine (apt-mark hold the package that wanted it)." >&2
+    exit 1
+fi
+exit 0

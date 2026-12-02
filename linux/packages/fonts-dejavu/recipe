@@ -1,0 +1,15 @@
+version=2.37
+
+fetch() {
+    tarball "$SRC/fonts-dejavu" \
+        "https://github.com/dejavu-fonts/dejavu-fonts/releases/download/version_2_37/dejavu-fonts-ttf-$version.tar.bz2"
+}
+
+build() {
+    stage fonts-dejavu
+    mkdir -p "$STAGE/usr/share/fonts/dejavu"
+    cp -p "$SRC/fonts-dejavu"/ttf/DejaVuSansMono*.ttf "$SRC/fonts-dejavu"/ttf/DejaVuSans.ttf \
+        "$SRC/fonts-dejavu"/ttf/DejaVuSans-Bold.ttf "$SRC/fonts-dejavu"/ttf/DejaVuSerif.ttf \
+        "$SRC/fonts-dejavu"/ttf/DejaVuSerif-Bold.ttf "$STAGE/usr/share/fonts/dejavu/"
+    unstage fonts-dejavu
+}

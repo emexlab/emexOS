@@ -1,0 +1,4 @@
+#!/bin/sh
+
+find /usr/share/hyfetch -name __pycache__ -prune -exec rm -rf {} + 2>/dev/null || true
+exit 0

@@ -1,0 +1,10 @@
+version=1.7.1
+
+fetch() {
+    tarball "$SRC/jq" \
+        "https://github.com/jqlang/jq/releases/download/jq-$version/jq-$version.tar.gz"
+}
+
+build() {
+    autotools jq "CFLAGS=-O2 -std=gnu17" -- --with-oniguruma=builtin --disable-docs --disable-maintainer-mode --disable-static
+}

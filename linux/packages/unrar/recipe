@@ -1,0 +1,18 @@
+version=7.3.2
+
+fetch() {
+    tarball "$SRC/unrar" "https://www.rarlab.com/rar/unrarsrc-$version.tar.gz"
+}
+
+build() {
+    if [ ! -f "$BUILD/unrar/.emex64-built" ]; then
+        rm -rf "$BUILD/unrar"
+        cp -R "$SRC/unrar" "$BUILD/unrar"
+        $MAKE -C "$BUILD/unrar" -j "$JOBS" CXX="$CXX" CXXFLAGS=-O2 \
+            STRIP="$TARGET-strip" unrar
+        touch "$BUILD/unrar/.emex64-built"
+    fi
+    mkdir -p "$SYSROOT/usr/bin"
+    cp -p "$BUILD/unrar/unrar" "$SYSROOT/usr/bin/unrar"
+    chmod 755 "$SYSROOT/usr/bin/unrar"
+}

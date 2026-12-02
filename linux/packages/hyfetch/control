@@ -1,0 +1,4 @@
+Section: utils
+Depends: python3, bash
+Description: neofetch with pride flags
+ hyfetch ${version}, the last one written in Python.

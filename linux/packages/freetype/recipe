@@ -1,0 +1,12 @@
+version=2.13.3
+
+fetch() {
+    tarball "$SRC/freetype" \
+        "https://download.savannah.gnu.org/releases/freetype/freetype-$version.tar.xz" \
+        "https://downloads.sourceforge.net/freetype/freetype-$version.tar.xz"
+}
+
+build() {
+    autotools freetype -- --disable-static --with-zlib=yes --with-bzip2=no --with-png=no \
+        --with-harfbuzz=no --with-brotli=no
+}

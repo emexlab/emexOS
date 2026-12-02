@@ -1,0 +1,10 @@
+version=3.8.2
+
+fetch() {
+    gnu bison "$version"
+}
+
+build() {
+    autotools bison "CFLAGS=-O2 -std=gnu17" M4=/usr/bin/m4 -- --disable-nls \
+        ac_cv_path_M4=/usr/bin/m4 ac_cv_prog_gnu_m4_gnu=yes ac_cv_prog_gnu_m4_line=yes
+}

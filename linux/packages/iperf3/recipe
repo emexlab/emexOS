@@ -1,0 +1,11 @@
+version=3.18
+
+fetch() {
+    tarball "$SRC/iperf3" \
+        "https://downloads.es.net/pub/iperf/iperf-$version.tar.gz" \
+        "https://github.com/esnet/iperf/releases/download/$version/iperf-$version.tar.gz"
+}
+
+build() {
+    autotools iperf3 "CFLAGS=-O2 -std=gnu17" -- --without-openssl --without-sctp --disable-static
+}

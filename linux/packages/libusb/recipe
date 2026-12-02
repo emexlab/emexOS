@@ -1,0 +1,10 @@
+version=1.0.27
+
+fetch() {
+    tarball "$SRC/libusb" \
+        "https://github.com/libusb/libusb/releases/download/v$version/libusb-$version.tar.bz2"
+}
+
+build() {
+    autotools libusb -- --disable-static --disable-udev
+}

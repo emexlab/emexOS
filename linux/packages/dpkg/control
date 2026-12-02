@@ -1,0 +1,3 @@
+Section: admin
+Depends: libc6, libmd, zlib, bzip2, xz, zstd, tar
+Description: the Debian package manager

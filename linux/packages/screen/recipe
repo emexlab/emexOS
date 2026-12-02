@@ -1,0 +1,19 @@
+version=5.0.1
+
+fetch() {
+    gnu screen "$version"
+}
+
+build() {
+    if [ ! -f "$BUILD/screen/.emex64-built" ]; then
+        rm -rf "$BUILD/screen"
+        cp -R "$SRC/screen" "$BUILD/screen"
+        (cd "$BUILD/screen" && env $XENV ./configure $XCONF --disable-pam \
+            --with-sys-screenrc=/etc/screenrc)
+        $MAKE -C "$BUILD/screen" -j "$JOBS"
+        touch "$BUILD/screen/.emex64-built"
+    fi
+    stage screen
+    $MAKE -C "$BUILD/screen" install DESTDIR="$STAGE"
+    unstage screen
+}

@@ -1,0 +1,4 @@
+Section: libs
+Depends: libc6, libgpg-error
+Provides: libassuan9 (= ${version})
+Description: GnuPG's IPC library

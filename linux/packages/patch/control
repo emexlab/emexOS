@@ -1,0 +1,3 @@
+Section: utils
+Depends: libc6
+Description: applies a diff to files

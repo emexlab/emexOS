@@ -1,0 +1,3 @@
+Section: perl
+Depends: libc6, libxcrypt
+Description: the Perl language

@@ -1,0 +1,37 @@
+version=7.1.0
+
+fetch() {
+    clone "$SRC/neofetch" "$version" https://github.com/dylanaraps/neofetch.git
+}
+
+build() {
+    {
+        printf '        "Shira"*)\n            ascii_bold=\n'
+        printf '            set_colors 213 170 223 45 210 189\n'
+        printf '            c7="$(color 96)${ascii_bold}"\n'
+        printf '            c8="$(color 203)${ascii_bold}"\n'
+        printf '            c9="$(color 69)${ascii_bold}"\n'
+        printf '            if [[ $TERM == linux ]]; then\n'
+        printf "                read -rd '' ascii_data <<'EOF'\n"
+        sed -e 's/\\/\\\\/g' -e 's/\$\([1-9]\)/${c\1}/g' \
+            "$HERE/rootfs-gnu/usr/share/shira/logo-console.txt"
+        printf 'EOF\n            else\n'
+        printf "                read -rd '' ascii_data <<'EOF'\n"
+        sed -e 's/\\/\\\\/g' -e 's/\$\([1-9]\)/${c\1}/g' \
+            "$HERE/rootfs-gnu/usr/share/shira/logo.txt"
+        printf 'EOF\n            fi\n        ;;\n\n'
+    } > "$BUILD/neofetch-shira"
+    awk -v f="$BUILD/neofetch-shira" '
+        /^        "Shira"\*\)$/ { old = 1 }
+        old { if ($0 == "") old = 0; next }
+        /^        "AIX"\*\)$/ { while ((getline l < f) > 0) print l }
+        index($0, "{c7\\}/$c7}") || index($0, "{c8\\}/$c8}") || index($0, "{c9\\}/$c9}") { next }
+        { print }
+        index($0, "{c6\\}/$c6}") {
+            for (n = 7; n <= 9; n++) { l = $0; gsub(/c6/, "c" n, l); print l }
+        }' "$SRC/neofetch/neofetch" > "$BUILD/neofetch-patched"
+    grep -q '{c9\\}/$c9}' "$BUILD/neofetch-patched"
+    cmp -s "$BUILD/neofetch-patched" "$SRC/neofetch/neofetch" ||
+        cat "$BUILD/neofetch-patched" > "$SRC/neofetch/neofetch"
+    $MAKE -C "$SRC/neofetch" install DESTDIR="$SYSROOT" PREFIX=/usr
+}

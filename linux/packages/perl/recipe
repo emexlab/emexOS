@@ -1,0 +1,26 @@
+version=5.40.2
+cross=1.6.2
+
+fetch() {
+    tarball "$SRC/perl" "https://www.cpan.org/src/5.0/perl-$version.tar.xz"
+    tarball "$SRC/perl-cross" \
+        "https://github.com/arsv/perl-cross/releases/download/$cross/perl-cross-$cross.tar.gz"
+}
+
+build() {
+    if [ ! -f "$BUILD/perl/.emex64-built" ]; then
+        rm -rf "$BUILD/perl"
+        cp -R "$SRC/perl" "$BUILD/perl"
+        chmod -R u+w "$BUILD/perl"
+        cp -R "$SRC/perl-cross/." "$BUILD/perl/"
+        la64_config_sub "$BUILD/perl/cnf/config.sub"
+        (cd "$BUILD/perl" && ./configure --target="$TARGET" --prefix=/usr --sysroot="$SYSROOT" \
+            -Dman1dir=/usr/share/man/man1 -Dman3dir=/usr/share/man/man3 \
+            -Doptimize=-O2)
+        $MAKE -C "$BUILD/perl" -j "$JOBS"
+        touch "$BUILD/perl/.emex64-built"
+    fi
+    stage perl
+    $MAKE -C "$BUILD/perl" install DESTDIR="$STAGE"
+    unstage perl
+}

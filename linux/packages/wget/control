@@ -1,0 +1,3 @@
+Section: web
+Depends: libc6, openssl, zlib
+Description: GNU wget

@@ -1,0 +1,3 @@
+Depends: linux-libc-dev
+Provides: libc6-dev (= ${version}), libc-dev
+Description: the GNU C library's headers, crt files and static libraries

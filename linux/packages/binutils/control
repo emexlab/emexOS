@@ -1,0 +1,4 @@
+Section: devel
+Depends: libc6, libgcc
+Replaces: clang, emex64-base
+Description: ar, nm, objcopy, objdump, readelf, strip and the others (LLVM's tools by their GNU names)

@@ -1,0 +1,5 @@
+Section: utils
+Depends: libc6, libgcc, freetype, fontconfig, fonts-dejavu, fonts-jetbrains-mono, util-linux
+Description: a terminal on the framebuffer with 256 colours
+ Run fbterm on a console (as root, or as a user in the group video); its
+ programs see TERM=fbterm.

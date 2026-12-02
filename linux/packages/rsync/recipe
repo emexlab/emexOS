@@ -1,0 +1,12 @@
+version=3.4.1
+
+fetch() {
+    tarball "$SRC/rsync" \
+        "https://download.samba.org/pub/rsync/src/rsync-$version.tar.gz" \
+        "https://www.mirrorservice.org/sites/rsync.samba.org/src/rsync-$version.tar.gz"
+}
+
+build() {
+    autotools rsync -- --disable-openssl --disable-xxhash --disable-zstd --disable-lz4 \
+        --disable-md2man --with-included-popt --with-included-zlib=no --disable-debug
+}

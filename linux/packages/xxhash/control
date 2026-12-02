@@ -1,0 +1,4 @@
+Section: libs
+Depends: libc6
+Provides: libxxhash0 (= ${version})
+Description: the xxHash hash library

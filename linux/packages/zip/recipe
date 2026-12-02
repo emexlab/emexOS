@@ -1,0 +1,21 @@
+version=3.0
+
+fetch() {
+    tarball "$SRC/zip" \
+        "https://downloads.sourceforge.net/infozip/zip30.tar.gz" \
+        "http://archive.ubuntu.com/ubuntu/pool/main/z/zip/zip_3.0.orig.tar.gz"
+}
+
+build() {
+    if [ ! -f "$BUILD/zip/.emex64-built" ]; then
+        rm -rf "$BUILD/zip"
+        cp -R "$SRC/zip" "$BUILD/zip"
+        $MAKE -C "$BUILD/zip" -f unix/Makefile generic CC="$CC -std=gnu89" \
+            LOCAL_ZIP="-DLARGE_FILE_SUPPORT -DZIP64_SUPPORT"
+        touch "$BUILD/zip/.emex64-built"
+    fi
+    stage zip
+    $MAKE -C "$BUILD/zip" -f unix/Makefile install CC="$CC -std=gnu89" \
+        prefix="$STAGE/usr" MANDIR="$STAGE/usr/share/man/man1"
+    unstage zip
+}
