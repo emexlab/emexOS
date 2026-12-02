@@ -14,6 +14,14 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 HOST_DIR=$HERE/host
 . "$HERE/VERSIONS"
 
+# toolchain related stuff
 EMEX64_ISA_LEVEL=${EMEX64_ISA_LEVEL:-22}
 EMEX64_LLVM=$(cd "${EMEX64_LLVM:-$HERE/../EmexToolchain/llvm/install/bin}" && pwd)
 GCC_PREFIX=${GCC_PREFIX:-$HERE/../EmexToolchain/gcc/install}
+if [ -z "${JOBS:-}" ]; then
+    JOBS=$(getconf _NPROCESSORS_ONLN 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)
+fi
+
+# build location
+SRC=${SRC:-$HERE/src}
+BUILD=${BUILD:-$HERE/build-gnu}
