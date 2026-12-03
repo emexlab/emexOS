@@ -88,16 +88,19 @@ void kernel_main(struct e64_boot_info *info)
     }
     printf("UTEST: mapped page frame at %p as readable and executable (code)\n", (void *)code_page);
 
+    uint64_t ustack = (uint64_t)pmm_alloc(EMEX64_PAGE_SIZE);
     uint64_t kstack = (uint64_t)__builtin_frame_address(0) & ~(uint64_t)(EMEX64_PAGE_SIZE - 1);
-    if(pmap_enter(user_pmap, kstack, kstack, VM_PROT_READ | VM_PROT_WRITE, PMAP_USER) != 0)
+    if(pmap_enter(user_pmap, kstack, ustack, VM_PROT_READ | VM_PROT_WRITE, PMAP_USER) != 0)
     {
         printf("UTEST: failed to map user stack");
         goto fail;
     }
-    printf("UTEST: mapped page frame at %p as readable and writable (stack)\n", (void *)kstack);
+    printf("UTEST: mapped page frame %p at %p as readable and writable (stack)\n", (void *)ustack, (void *)kstack);
 
-    printf("UTEST: dropping into userspace\n");
+    printf("UTEST: entering user pmap\n");
     pmap_activate(user_pmap);
+
+    printf("UTEST: entering EL0\n");
     cr_write(EMEX64_CREG_EL, 0);
 
     /* userspace test lol */
