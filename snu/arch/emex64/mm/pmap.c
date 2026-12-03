@@ -196,10 +196,6 @@ static inline uint64_t pmap_encode_flags(pmap_t pmap,
     {
         pte_flags |= EMEX64_MMU_PT_USER;
     }
-    if((flags & PMAP_USER) != 0)
-    {
-        pte_flags |= EMEX64_MMU_PT_USER;
-    }
 
     return pte_flags;
 }
