@@ -99,13 +99,13 @@ void kernel_main(struct e64_boot_info *info)
     printf("UTEST: dropping into userspace\n");
     pmap_activate(user_pmap);
     cr_write(EMEX64_CREG_EL, 0);
+
+    /* userspace test lol */
 el0_test:
     {
-        volatile uint64_t marker = 0x1337C0DECAFEBABEULL;
-        (void)marker;
         for(;;)
         {
-
+            __asm__ __volatile__("hlt");
         }
     }
 
