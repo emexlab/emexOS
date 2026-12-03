@@ -71,7 +71,7 @@ void kernel_main(struct e64_boot_info *info)
     kmalloc_bootstrap();
 
     /* attempt to drop to userspace */
-    cr_write(EMEX64_CREG_EL, 0);
+    //cr_write(EMEX64_CREG_EL, 0);
 
     for(;;)
     {
