@@ -80,24 +80,34 @@ void kernel_main(struct e64_boot_info *info)
     }
     printf("UTEST: PMAP = %p\n", user_pmap);
 
-    if(pmap_enter(user_pmap, info->image_start, info->image_start, VM_PROT_READ | VM_PROT_EXECUTE, PMAP_USER) != 0)
+    uint64_t code_page = (uint64_t)&&el0_test & ~(uint64_t)(EMEX64_PAGE_SIZE - 1);
+    if(pmap_enter(user_pmap, code_page, code_page, VM_PROT_READ | VM_PROT_EXECUTE, PMAP_USER) != 0)
     {
-        printf("UTEST: failed to map user code");
+        printf("UTEST: failed to map user code\n");
         goto fail;
     }
-    printf("UTEST: mapped page frame at %p at %p as readable and executable (code)\n", info->image_start, info->image_start);
+    printf("UTEST: mapped page frame at %p as readable and executable (code)\n", (void *)code_page);
 
-    uint64_t kstack = ((uint64_t)__builtin_frame_address(0) + EMEX64_PAGE_SIZE - 1) & ~(uint64_t)(EMEX64_PAGE_SIZE - 1);
+    uint64_t kstack = (uint64_t)__builtin_frame_address(0) & ~(uint64_t)(EMEX64_PAGE_SIZE - 1);
     if(pmap_enter(user_pmap, kstack, kstack, VM_PROT_READ | VM_PROT_WRITE, PMAP_USER) != 0)
     {
         printf("UTEST: failed to map user stack");
         goto fail;
     }
-    printf("UTEST: mapped page frame at %p at %p as readable and writable (stack)\n", kstack, kstack);
+    printf("UTEST: mapped page frame at %p as readable and writable (stack)\n", (void *)kstack);
 
-    //printf("UTEST: dropping into userspace\n", kstack, kstack);
-    //pmap_activate(user_pmap);
-    //cr_write(EMEX64_CREG_EL, 0);
+    printf("UTEST: dropping into userspace\n");
+    pmap_activate(user_pmap);
+    cr_write(EMEX64_CREG_EL, 0);
+el0_test:
+    {
+        volatile uint64_t marker = 0x1337C0DECAFEBABEULL;
+        (void)marker;
+        for(;;)
+        {
+
+        }
+    }
 
 fail:
     for(;;)
