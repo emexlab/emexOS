@@ -34,6 +34,7 @@
 
 #define PMAP_MMIO       0x1U
 #define PMAP_WIRED      0x2U
+#define PMAP_USER       0x4U
 
 typedef struct pmap *pmap_t;
 extern pmap_t kernel_pmap;
