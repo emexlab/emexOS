@@ -28,6 +28,7 @@
 #include <mm/kmalloc.h>
 #include <eboot_api.h>
 #include <arch/emex64/csr.h>
+#include <arch/emex64/mmio.h>
 #include <EmexToolchain/Boot/e64boot.h>
 
 extern char __bss_start[] __attribute__((visibility("hidden")));
@@ -67,12 +68,38 @@ void kernel_main(struct e64_boot_info *info)
         uint64_t fb_size = (uint64_t)info->fb_stride * (uint64_t)info->fb_height;
         pmm_reserve_range(info->fb_base, fb_size);
     }
-    pmap_bootstrap();
     kmalloc_bootstrap();
+    pmap_bootstrap();
 
-    /* attempt to drop to userspace */
+    /* trying to create a new pmap for userspace PoC */
+    pmap_t user_pmap = pmap_create(1);
+    if(user_pmap == NULL)
+    {
+        printf("UTEST: pmap_create failed");
+        goto fail;
+    }
+    printf("UTEST: PMAP = %p\n", user_pmap);
+
+    if(pmap_enter(user_pmap, info->image_start, info->image_start, VM_PROT_READ | VM_PROT_EXECUTE, PMAP_USER) != 0)
+    {
+        printf("UTEST: failed to map user code");
+        goto fail;
+    }
+    printf("UTEST: mapped page frame at %p at %p as readable and executable (code)\n", info->image_start, info->image_start);
+
+    uint64_t kstack = ((uint64_t)__builtin_frame_address(0) + EMEX64_PAGE_SIZE - 1) & ~(uint64_t)(EMEX64_PAGE_SIZE - 1);
+    if(pmap_enter(user_pmap, kstack, kstack, VM_PROT_READ | VM_PROT_WRITE, PMAP_USER) != 0)
+    {
+        printf("UTEST: failed to map user stack");
+        goto fail;
+    }
+    printf("UTEST: mapped page frame at %p at %p as readable and writable (stack)\n", kstack, kstack);
+
+    //printf("UTEST: dropping into userspace\n", kstack, kstack);
+    //pmap_activate(user_pmap);
     //cr_write(EMEX64_CREG_EL, 0);
 
+fail:
     for(;;)
     {
         __asm__ __volatile__("hlt");
