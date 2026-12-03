@@ -34,13 +34,26 @@ PHDRS
 SECTIONS
 {
 	. = 0;
+
+	/*
+	 * to make KTRR later easier we pin
+	 * all text and ro data into this
+	 * region.
+	 */
 	.text : ALIGN(0x1000) {
 		KEEP(*(.text.entry))
 		*(.text .text.*)
 	} :text
+	.trampoline.text : ALIGN(0x2000) {
+        __trampoline_text_start = .;
+        *(.trampoline.text)
+        . = ALIGN(0x2000);
+        __trampoline_text_end = .;
+    }
 	.rodata : ALIGN(0x1000) {
 		*(.rodata .rodata.*)
 	} :rodata
+
 	.dynsym   : { *(.dynsym) }   :rodata
 	.dynstr   : { *(.dynstr) }   :rodata
 	.hash     : { *(.hash) }     :rodata
@@ -51,6 +64,12 @@ SECTIONS
 	.data : ALIGN(0x1000) {
 		*(.data .data.*)
 	} :data
+    .trampoline.data (NOLOAD) : ALIGN(0x2000) {
+        __trampoline_data_start = .;
+        *(.trampoline.data)
+        . = ALIGN(0x2000);
+        __trampoline_data_end = .;
+    }
 	.dynamic : {
 		*(.dynamic)
 	} :data :dynamic
