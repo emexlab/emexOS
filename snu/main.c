@@ -22,11 +22,12 @@
 
 #include <time.h>
 #include <icm.h>
+#include <exception.h>
 #include <mm/pmm.h>
 #include <mm/pmap.h>
 #include <mm/kmalloc.h>
 #include <eboot_api.h>
-#include <arch/emex64/random.h>
+#include <arch/emex64/csr.h>
 #include <EmexToolchain/Boot/e64boot.h>
 
 extern char __bss_start[] __attribute__((visibility("hidden")));
@@ -34,6 +35,9 @@ extern char __bss_end[] __attribute__((visibility("hidden")));
 
 void kernel_main(struct e64_boot_info *info)
 {
+    /* entering kernel mode (SPTM comes later) */
+    cr_write(EMEX64_CREG_EL, 1);
+
     memset(__bss_start, 0, ((size_t)__bss_end - (size_t)__bss_start));
 
     /* a kernel header as if it was xnu */
@@ -55,6 +59,7 @@ void kernel_main(struct e64_boot_info *info)
 
     /* initializing all sub systems */
     icm_bootstrap();
+    exception_handler_bootstrap();
     pmm_bootstrap();
     if(info->fb_base != 0 && info->fb_stride != 0 && info->fb_height != 0)
     {
@@ -64,6 +69,9 @@ void kernel_main(struct e64_boot_info *info)
     }
     pmap_bootstrap();
     kmalloc_bootstrap();
+
+    /* attempt to drop to userspace */
+    cr_write(EMEX64_CREG_EL, 0);
 
     for(;;)
     {

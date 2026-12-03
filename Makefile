@@ -23,7 +23,7 @@ NVRAM_TOOL := Build/nvram
 KERNEL_CFLAGS := --target=emex64-unknown-elf -ffreestanding -fno-builtin -fno-stack-protector -O2 -Wall -fno-jump-tables -Isnu -I$(EBOOT)/include -I$(EBOOT_BUILD)/include -I$(EMEXTOOLCHAIN)/EmexToolchain/include/public -fPIC -fvisibility=hidden
 KERNEL_LDFLAGS := -shared -Bsymbolic -z max-page-size=0x1000 -e _start -T snu/kernelcache.lds
 
-KERNELCACHE_SOURCES := snu/main.c snu/icm.c snu/arch/emex64/mm/pmm.c snu/arch/emex64/mm/pmap.c snu/arch/emex64/mm/kmalloc.c snu/arch/emex64/time.c
+KERNELCACHE_SOURCES := snu/main.c snu/icm.c snu/exception.c snu/arch/emex64/mm/pmm.c snu/arch/emex64/mm/pmap.c snu/arch/emex64/mm/kmalloc.c snu/arch/emex64/time.c
 KERNELCACHE_OBJECTS := $(patsubst snu/%.c,Build/snu/%.o,$(KERNELCACHE_SOURCES))
 KERNELCACHE := Build/kernelcache.img4
 
@@ -80,11 +80,19 @@ quiet: $(NVRAM_TOOL)
 
 run: all $(NVRAM_TOOL)
 	$(NVRAM_TOOL) -f "$(NVRAM)" boot-args=
-	$(EMEX64VM) -f $(FIRMWARE) --ecid $$(cat $(ECID)) --sata $(DISK) --display on --display:resolution 800 600 -m:gb 2
+	$(EMEX64VM) -f $(FIRMWARE) --ecid $$(cat $(ECID)) --nvme $(DISK) --display on --display:resolution 800 600 -m:gb 2
 
 run-verbose: all $(NVRAM_TOOL)
 	$(NVRAM_TOOL) -f "$(NVRAM)" boot-args=-v
-	$(EMEX64VM) -f $(FIRMWARE) --ecid $$(cat $(ECID)) --sata $(DISK) --display on --display:resolution 800 600 -m:gb 2
+	$(EMEX64VM) -f $(FIRMWARE) --ecid $$(cat $(ECID)) --nvme $(DISK) --display on --display:resolution 800 600 -m:gb 2
+
+run-dfu: all $(NVRAM_TOOL)
+	$(NVRAM_TOOL) -f "$(NVRAM)" boot-args=
+	$(EMEX64VM) -f $(FIRMWARE) --ecid $$(cat $(ECID)) --display on --display:resolution 800 600 -m:gb 2
+
+run-dfu-verbose: all $(NVRAM_TOOL)
+	$(NVRAM_TOOL) -f "$(NVRAM)" boot-args=-v
+	$(EMEX64VM) -f $(FIRMWARE) --ecid $$(cat $(ECID)) --display on --display:resolution 800 600 -m:gb 2
 
 clean:
 	rm -rf $(EBOOT_BUILD)
