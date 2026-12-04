@@ -34,10 +34,13 @@
 #include <unistd.h>
 #include <libusb.h>
 
+#ifdef __linux__
+#include <dlfcn.h>
+#endif
 #define UDC_DEFAULT_SOCK_PATH   "/tmp/emex64-udc.sock"
-#define SHIM_MAGIC              0x454D455855444330ULL   /* "EMEXUDC0" */
-#define SHIM_CFG_MAGIC          0x454D455843464730ULL   /* "EMEXCFG0" */
-
+#define SHIM_MAGIC              0x454D455855444330ULL*   /* "EMEXUDC0" */*
+#define SHIM_CFG_MAGIC          0x454D455843464730ULL*   /* "EMEXCFG0" */*
+#ifdef __APPLE__
 #define DYLD_INTERPOSE(_replacement, _replacee) \
     __attribute__((used)) static struct { \
         const void *replacement; \
@@ -47,6 +50,111 @@
         (const void *)(unsigned long)&_replacement, \
         (const void *)(unsigned long)&_replacee \
     };
+#elif defined(__linux__)
+/* Resolve the underlying library once; never recurse into our own exports. */
+static pthread_once_t real_usb_once = PTHREAD_ONCE_INIT;
+static __typeof__(&libusb_get_device_list) real_libusb_get_device_list;
+static __typeof__(&libusb_free_device_list) real_libusb_free_device_list;
+static __typeof__(&libusb_ref_device) real_libusb_ref_device;
+static __typeof__(&libusb_unref_device) real_libusb_unref_device;
+static __typeof__(&libusb_get_bus_number) real_libusb_get_bus_number;
+static __typeof__(&libusb_get_device_address) real_libusb_get_device_address;
+static __typeof__(&libusb_get_port_numbers) real_libusb_get_port_numbers;
+static __typeof__(&libusb_get_device_speed) real_libusb_get_device_speed;
+static __typeof__(&libusb_get_device_descriptor) real_libusb_get_device_descriptor;
+static __typeof__(&libusb_get_config_descriptor) real_libusb_get_config_descriptor;
+static __typeof__(&libusb_get_active_config_descriptor) real_libusb_get_active_config_descriptor;
+static __typeof__(&libusb_free_config_descriptor) real_libusb_free_config_descriptor;
+static __typeof__(&libusb_open) real_libusb_open;
+static __typeof__(&libusb_close) real_libusb_close;
+static __typeof__(&libusb_get_configuration) real_libusb_get_configuration;
+static __typeof__(&libusb_set_configuration) real_libusb_set_configuration;
+static __typeof__(&libusb_claim_interface) real_libusb_claim_interface;
+static __typeof__(&libusb_release_interface) real_libusb_release_interface;
+static __typeof__(&libusb_set_interface_alt_setting) real_libusb_set_interface_alt_setting;
+static __typeof__(&libusb_reset_device) real_libusb_reset_device;
+static __typeof__(&libusb_control_transfer) real_libusb_control_transfer;
+static __typeof__(&libusb_get_string_descriptor_ascii) real_libusb_get_string_descriptor_ascii;
+static __typeof__(&libusb_bulk_transfer) real_libusb_bulk_transfer;
+
+static void resolve_real_usb(void)
+{
+    real_libusb_get_device_list = (__typeof__(real_libusb_get_device_list))dlsym(RTLD_NEXT, "libusb_get_device_list");
+    real_libusb_free_device_list = (__typeof__(real_libusb_free_device_list))dlsym(RTLD_NEXT, "libusb_free_device_list");
+    real_libusb_ref_device = (__typeof__(real_libusb_ref_device))dlsym(RTLD_NEXT, "libusb_ref_device");
+    real_libusb_unref_device = (__typeof__(real_libusb_unref_device))dlsym(RTLD_NEXT, "libusb_unref_device");
+    real_libusb_get_bus_number = (__typeof__(real_libusb_get_bus_number))dlsym(RTLD_NEXT, "libusb_get_bus_number");
+    real_libusb_get_device_address = (__typeof__(real_libusb_get_device_address))dlsym(RTLD_NEXT, "libusb_get_device_address");
+    real_libusb_get_port_numbers = (__typeof__(real_libusb_get_port_numbers))dlsym(RTLD_NEXT, "libusb_get_port_numbers");
+    real_libusb_get_device_speed = (__typeof__(real_libusb_get_device_speed))dlsym(RTLD_NEXT, "libusb_get_device_speed");
+    real_libusb_get_device_descriptor = (__typeof__(real_libusb_get_device_descriptor))dlsym(RTLD_NEXT, "libusb_get_device_descriptor");
+    real_libusb_get_config_descriptor = (__typeof__(real_libusb_get_config_descriptor))dlsym(RTLD_NEXT, "libusb_get_config_descriptor");
+    real_libusb_get_active_config_descriptor = (__typeof__(real_libusb_get_active_config_descriptor))dlsym(RTLD_NEXT, "libusb_get_active_config_descriptor");
+    real_libusb_free_config_descriptor = (__typeof__(real_libusb_free_config_descriptor))dlsym(RTLD_NEXT, "libusb_free_config_descriptor");
+    real_libusb_open = (__typeof__(real_libusb_open))dlsym(RTLD_NEXT, "libusb_open");
+    real_libusb_close = (__typeof__(real_libusb_close))dlsym(RTLD_NEXT, "libusb_close");
+    real_libusb_get_configuration = (__typeof__(real_libusb_get_configuration))dlsym(RTLD_NEXT, "libusb_get_configuration");
+    real_libusb_set_configuration = (__typeof__(real_libusb_set_configuration))dlsym(RTLD_NEXT, "libusb_set_configuration");
+    real_libusb_claim_interface = (__typeof__(real_libusb_claim_interface))dlsym(RTLD_NEXT, "libusb_claim_interface");
+    real_libusb_release_interface = (__typeof__(real_libusb_release_interface))dlsym(RTLD_NEXT, "libusb_release_interface");
+    real_libusb_set_interface_alt_setting = (__typeof__(real_libusb_set_interface_alt_setting))dlsym(RTLD_NEXT, "libusb_set_interface_alt_setting");
+    real_libusb_reset_device = (__typeof__(real_libusb_reset_device))dlsym(RTLD_NEXT, "libusb_reset_device");
+    real_libusb_control_transfer = (__typeof__(real_libusb_control_transfer))dlsym(RTLD_NEXT, "libusb_control_transfer");
+    real_libusb_get_string_descriptor_ascii = (__typeof__(real_libusb_get_string_descriptor_ascii))dlsym(RTLD_NEXT, "libusb_get_string_descriptor_ascii");
+    real_libusb_bulk_transfer = (__typeof__(real_libusb_bulk_transfer))dlsym(RTLD_NEXT, "libusb_bulk_transfer");
+    /* All of these are required libusb 1.0 entry points. */
+    if(!real_libusb_get_device_list) { fprintf(stderr, "udc-shim: missing libusb_get_device_list\n"); abort(); }
+    if(!real_libusb_free_device_list) { fprintf(stderr, "udc-shim: missing libusb_free_device_list\n"); abort(); }
+    if(!real_libusb_ref_device) { fprintf(stderr, "udc-shim: missing libusb_ref_device\n"); abort(); }
+    if(!real_libusb_unref_device) { fprintf(stderr, "udc-shim: missing libusb_unref_device\n"); abort(); }
+    if(!real_libusb_get_bus_number) { fprintf(stderr, "udc-shim: missing libusb_get_bus_number\n"); abort(); }
+    if(!real_libusb_get_device_address) { fprintf(stderr, "udc-shim: missing libusb_get_device_address\n"); abort(); }
+    if(!real_libusb_get_port_numbers) { fprintf(stderr, "udc-shim: missing libusb_get_port_numbers\n"); abort(); }
+    if(!real_libusb_get_device_speed) { fprintf(stderr, "udc-shim: missing libusb_get_device_speed\n"); abort(); }
+    if(!real_libusb_get_device_descriptor) { fprintf(stderr, "udc-shim: missing libusb_get_device_descriptor\n"); abort(); }
+    if(!real_libusb_get_config_descriptor) { fprintf(stderr, "udc-shim: missing libusb_get_config_descriptor\n"); abort(); }
+    if(!real_libusb_get_active_config_descriptor) { fprintf(stderr, "udc-shim: missing libusb_get_active_config_descriptor\n"); abort(); }
+    if(!real_libusb_free_config_descriptor) { fprintf(stderr, "udc-shim: missing libusb_free_config_descriptor\n"); abort(); }
+    if(!real_libusb_open) { fprintf(stderr, "udc-shim: missing libusb_open\n"); abort(); }
+    if(!real_libusb_close) { fprintf(stderr, "udc-shim: missing libusb_close\n"); abort(); }
+    if(!real_libusb_get_configuration) { fprintf(stderr, "udc-shim: missing libusb_get_configuration\n"); abort(); }
+    if(!real_libusb_set_configuration) { fprintf(stderr, "udc-shim: missing libusb_set_configuration\n"); abort(); }
+    if(!real_libusb_claim_interface) { fprintf(stderr, "udc-shim: missing libusb_claim_interface\n"); abort(); }
+    if(!real_libusb_release_interface) { fprintf(stderr, "udc-shim: missing libusb_release_interface\n"); abort(); }
+    if(!real_libusb_set_interface_alt_setting) { fprintf(stderr, "udc-shim: missing libusb_set_interface_alt_setting\n"); abort(); }
+    if(!real_libusb_reset_device) { fprintf(stderr, "udc-shim: missing libusb_reset_device\n"); abort(); }
+    if(!real_libusb_control_transfer) { fprintf(stderr, "udc-shim: missing libusb_control_transfer\n"); abort(); }
+    if(!real_libusb_get_string_descriptor_ascii) { fprintf(stderr, "udc-shim: missing libusb_get_string_descriptor_ascii\n"); abort(); }
+    if(!real_libusb_bulk_transfer) { fprintf(stderr, "udc-shim: missing libusb_bulk_transfer\n"); abort(); }
+}
+
+#define DYLD_INTERPOSE(replacement, replacee) /* ELF exports below */
+#define libusb_get_device_list real_libusb_get_device_list
+#define libusb_free_device_list real_libusb_free_device_list
+#define libusb_ref_device real_libusb_ref_device
+#define libusb_unref_device real_libusb_unref_device
+#define libusb_get_bus_number real_libusb_get_bus_number
+#define libusb_get_device_address real_libusb_get_device_address
+#define libusb_get_port_numbers real_libusb_get_port_numbers
+#define libusb_get_device_speed real_libusb_get_device_speed
+#define libusb_get_device_descriptor real_libusb_get_device_descriptor
+#define libusb_get_config_descriptor real_libusb_get_config_descriptor
+#define libusb_get_active_config_descriptor real_libusb_get_active_config_descriptor
+#define libusb_free_config_descriptor real_libusb_free_config_descriptor
+#define libusb_open real_libusb_open
+#define libusb_close real_libusb_close
+#define libusb_get_configuration real_libusb_get_configuration
+#define libusb_set_configuration real_libusb_set_configuration
+#define libusb_claim_interface real_libusb_claim_interface
+#define libusb_release_interface real_libusb_release_interface
+#define libusb_set_interface_alt_setting real_libusb_set_interface_alt_setting
+#define libusb_reset_device real_libusb_reset_device
+#define libusb_control_transfer real_libusb_control_transfer
+#define libusb_get_string_descriptor_ascii real_libusb_get_string_descriptor_ascii
+#define libusb_bulk_transfer real_libusb_bulk_transfer
+#else
+#error Unsupported host platform
+#endif
 
 enum {
     UDC_WIRE_ATTACH    = 1,
@@ -57,13 +165,11 @@ enum {
     UDC_WIRE_BULK_IN   = 6,
     UDC_WIRE_COMPLETE  = 7,
 };
-
 enum {
     UDC_WIRE_STAT_ACK   = 0,
     UDC_WIRE_STAT_STALL = 1,
     UDC_WIRE_STAT_NAK   = 2,
 };
-
 typedef struct __attribute__((packed)) {
     uint32_t type;
     uint32_t seq;
@@ -72,17 +178,14 @@ typedef struct __attribute__((packed)) {
     uint16_t flags;
     uint32_t length;
 } udc_wire_hdr_t;
-
 typedef struct {
     uint64_t magic;
     int refcnt;
 } shim_obj_t;
-
 typedef struct {
     uint64_t                        magic;
     struct libusb_config_descriptor desc;
 } shim_cfg_wrap_t;
-
 static struct {
     pthread_mutex_t lock;
     int listen_fd;
@@ -100,7 +203,6 @@ static struct {
     .dev = { .magic = SHIM_MAGIC, .refcnt = 1 },
     .handle = { .magic = SHIM_MAGIC, .refcnt = 1 },
 };
-
 static inline bool is_shim_dev(const void *p)
 {
     return p == (const void *)&g_udc.dev;
@@ -119,7 +221,11 @@ static bool write_exact(int fd,
     size_t sent = 0;
     while(sent < len)
     {
+        #ifdef __linux__
+        ssize_t n = send(fd, p + sent, len - sent, MSG_NOSIGNAL);
+#else
         ssize_t n = write(fd, p + sent, len - sent);
+#endif
         if(n <= 0)
         {
             return false;
@@ -163,7 +269,6 @@ static void shim_poll_socket_locked(int timeout_ms)
     {
         return;
     }
-
     if(g_udc.conn_fd < 0)
     {
         struct pollfd pfd = { .fd = g_udc.listen_fd, .events = POLLIN };
@@ -177,7 +282,6 @@ static void shim_poll_socket_locked(int timeout_ms)
             }
         }
     }
-
     while(g_udc.conn_fd >= 0)
     {
         struct pollfd pfd = { .fd = g_udc.conn_fd, .events = POLLIN };
@@ -185,14 +289,12 @@ static void shim_poll_socket_locked(int timeout_ms)
         {
             break;
         }
-
         udc_wire_hdr_t hdr;
         if(!read_exact(g_udc.conn_fd, &hdr, sizeof(hdr)))
         {
             shim_drop_conn_locked();
             break;
         }
-
         if(hdr.length > 0)
         {
             uint8_t *discard = malloc(hdr.length);
@@ -204,7 +306,6 @@ static void shim_poll_socket_locked(int timeout_ms)
             }
             free(discard);
         }
-
         if(hdr.type == UDC_WIRE_ATTACH)
         {
             g_udc.attached = true;
@@ -230,7 +331,6 @@ static int shim_rpc_locked(uint32_t type,
     {
         return LIBUSB_ERROR_NO_DEVICE;
     }
-
     bool trace = getenv("EMEX64_UDC_TRACE") != NULL && strcmp(getenv("EMEX64_UDC_TRACE"), "1") == 0;
     uint32_t seq = g_udc.seq++;
     if(trace && type == UDC_WIRE_SETUP && tx != NULL && tx_len >= 8)
@@ -246,15 +346,12 @@ static int shim_rpc_locked(uint32_t type,
         .flags  = 0,
         .length = tx_len,
     };
-
     if(!write_exact(g_udc.conn_fd, &req, sizeof(req)) || (tx_len > 0 && tx != NULL && !write_exact(g_udc.conn_fd, tx, tx_len)))
     {
         shim_drop_conn_locked();
         return LIBUSB_ERROR_IO;
     }
-
     int wait_ms = (timeout_ms == 0) ? 5000 : (int)timeout_ms;
-
     for(;;)
     {
         struct pollfd pfd = { .fd = g_udc.conn_fd, .events = POLLIN };
@@ -272,14 +369,12 @@ static int shim_rpc_locked(uint32_t type,
             shim_drop_conn_locked();
             return LIBUSB_ERROR_IO;
         }
-
         udc_wire_hdr_t resp;
         if(!read_exact(g_udc.conn_fd, &resp, sizeof(resp)))
         {
             shim_drop_conn_locked();
             return LIBUSB_ERROR_IO;
         }
-
         if(resp.type == UDC_WIRE_ATTACH)
         {
             g_udc.attached = true;
@@ -305,7 +400,6 @@ static int shim_rpc_locked(uint32_t type,
             }
             continue;
         }
-
         if(resp.length > 0)
         {
             uint32_t copy_len = resp.length < rx_cap ? resp.length : rx_cap;
@@ -330,12 +424,10 @@ static int shim_rpc_locked(uint32_t type,
                 free(skip);
             }
         }
-
         if(rx_len_out != NULL)
         {
             *rx_len_out = resp.length < rx_cap ? resp.length : rx_cap;
         }
-
         if(trace)
         {
             fprintf(stderr, "[udc-shim] seq=%u status=%u reply=%u bytes\n", seq, (unsigned)resp.status, resp.length);
@@ -360,25 +452,20 @@ static void shim_ctor(void)
     {
         path = UDC_DEFAULT_SOCK_PATH;
     }
-
     int fd = socket(AF_UNIX, SOCK_STREAM, 0);
     if(fd < 0)
     {
         return;
     }
-
     unlink(path);
-
     struct sockaddr_un addr = { 0 };
     addr.sun_family = AF_UNIX;
     strncpy(addr.sun_path, path, sizeof(addr.sun_path) - 1);
-
     if(bind(fd, (struct sockaddr *)&addr, sizeof(addr)) < 0 || listen(fd, 1) < 0)
     {
         close(fd);
         return;
     }
-
     pthread_mutex_lock(&g_udc.lock);
     g_udc.listen_fd = fd;
     shim_poll_socket_locked(500);
@@ -393,7 +480,6 @@ static void shim_dtor(void)
     {
         path = UDC_DEFAULT_SOCK_PATH;
     }
-
     pthread_mutex_lock(&g_udc.lock);
     shim_drop_conn_locked();
     if(g_udc.listen_fd >= 0)
@@ -402,7 +488,6 @@ static void shim_dtor(void)
         g_udc.listen_fd = -1;
     }
     pthread_mutex_unlock(&g_udc.lock);
-
     unlink(path);
 }
 
@@ -415,12 +500,10 @@ static ssize_t my_libusb_get_device_list(libusb_context *ctx,
     {
         real_cnt = 0;
     }
-
     pthread_mutex_lock(&g_udc.lock);
     shim_poll_socket_locked(250);
     bool has_udc = (g_udc.conn_fd >= 0 && g_udc.attached);
     pthread_mutex_unlock(&g_udc.lock);
-
     ssize_t total = real_cnt + (has_udc ? 1 : 0);
     libusb_device **out = calloc((size_t)total + 1, sizeof(libusb_device *));
     if(out == NULL)
@@ -431,7 +514,6 @@ static ssize_t my_libusb_get_device_list(libusb_context *ctx,
         }
         return LIBUSB_ERROR_NO_MEM;
     }
-
     for(ssize_t i = 0; i < real_cnt; i++)
     {
         out[i] = real_list[i];
@@ -440,17 +522,15 @@ static ssize_t my_libusb_get_device_list(libusb_context *ctx,
     {
         libusb_free_device_list(real_list, 0);
     }
-
     if(has_udc)
     {
         out[real_cnt] = (libusb_device *)&g_udc.dev;
     }
-
     *list = out;
     return total;
 }
-DYLD_INTERPOSE(my_libusb_get_device_list, libusb_get_device_list)
 
+DYLD_INTERPOSE(my_libusb_get_device_list, libusb_get_device_list)
 static void my_libusb_free_device_list(libusb_device **list,
                                        int unref_devices)
 {
@@ -470,14 +550,14 @@ static void my_libusb_free_device_list(libusb_device **list,
     }
     free(list);
 }
-DYLD_INTERPOSE(my_libusb_free_device_list, libusb_free_device_list)
 
+DYLD_INTERPOSE(my_libusb_free_device_list, libusb_free_device_list)
 static libusb_device *my_libusb_ref_device(libusb_device *dev)
 {
     return is_shim_dev(dev) ? dev : libusb_ref_device(dev);
 }
-DYLD_INTERPOSE(my_libusb_ref_device, libusb_ref_device)
 
+DYLD_INTERPOSE(my_libusb_ref_device, libusb_ref_device)
 static void my_libusb_unref_device(libusb_device *dev)
 {
     if(!is_shim_dev(dev))
@@ -485,20 +565,20 @@ static void my_libusb_unref_device(libusb_device *dev)
         libusb_unref_device(dev);
     }
 }
-DYLD_INTERPOSE(my_libusb_unref_device, libusb_unref_device)
 
+DYLD_INTERPOSE(my_libusb_unref_device, libusb_unref_device)
 static uint8_t my_libusb_get_bus_number(libusb_device *dev)
 {
     return is_shim_dev(dev) ? 20 : libusb_get_bus_number(dev);
 }
-DYLD_INTERPOSE(my_libusb_get_bus_number, libusb_get_bus_number)
 
+DYLD_INTERPOSE(my_libusb_get_bus_number, libusb_get_bus_number)
 static uint8_t my_libusb_get_device_address(libusb_device *dev)
 {
     return is_shim_dev(dev) ? 1 : libusb_get_device_address(dev);
 }
-DYLD_INTERPOSE(my_libusb_get_device_address, libusb_get_device_address)
 
+DYLD_INTERPOSE(my_libusb_get_device_address, libusb_get_device_address)
 static int my_libusb_get_port_numbers(libusb_device *dev,
                                       uint8_t *ports,
                                       int ports_len)
@@ -513,14 +593,14 @@ static int my_libusb_get_port_numbers(libusb_device *dev,
     }
     return libusb_get_port_numbers(dev, ports, ports_len);
 }
-DYLD_INTERPOSE(my_libusb_get_port_numbers, libusb_get_port_numbers)
 
+DYLD_INTERPOSE(my_libusb_get_port_numbers, libusb_get_port_numbers)
 static int my_libusb_get_device_speed(libusb_device *dev)
 {
     return is_shim_dev(dev) ? LIBUSB_SPEED_HIGH : libusb_get_device_speed(dev);
 }
-DYLD_INTERPOSE(my_libusb_get_device_speed, libusb_get_device_speed)
 
+DYLD_INTERPOSE(my_libusb_get_device_speed, libusb_get_device_speed)
 static int my_libusb_get_device_descriptor(libusb_device *dev,
                                            struct libusb_device_descriptor *desc)
 {
@@ -528,20 +608,16 @@ static int my_libusb_get_device_descriptor(libusb_device *dev,
     {
         return libusb_get_device_descriptor(dev, desc);
     }
-
     uint8_t setup[8] = { 0x80, 0x06, 0x00, 0x01, 0x00, 0x00, 18, 0x00 };
     uint8_t raw[18] = { 0 };
     uint32_t got = 0;
-
     pthread_mutex_lock(&g_udc.lock);
     int rc = shim_rpc_locked(UDC_WIRE_SETUP, 0x00, setup, sizeof(setup), raw, sizeof(raw), &got, 1000);
     pthread_mutex_unlock(&g_udc.lock);
-
     if(rc != LIBUSB_SUCCESS || got < 18)
     {
         return rc != LIBUSB_SUCCESS ? rc : LIBUSB_ERROR_IO;
     }
-
     desc->bLength            = raw[0];
     desc->bDescriptorType    = raw[1];
     desc->bcdUSB             = (uint16_t)(raw[2] | (raw[3] << 8));
@@ -558,31 +634,27 @@ static int my_libusb_get_device_descriptor(libusb_device *dev,
     desc->bNumConfigurations = raw[17];
     return LIBUSB_SUCCESS;
 }
-DYLD_INTERPOSE(my_libusb_get_device_descriptor, libusb_get_device_descriptor)
 
+DYLD_INTERPOSE(my_libusb_get_device_descriptor, libusb_get_device_descriptor)
 static int shim_build_config_descriptor(uint8_t config_index,
                                         struct libusb_config_descriptor **config)
 {
     uint8_t setup[8] = { 0x80, 0x06, config_index, 0x02, 0x00, 0x00, 0x00, 0x01 };
     uint8_t raw[256] = { 0 };
     uint32_t got = 0;
-
     pthread_mutex_lock(&g_udc.lock);
     int rc = shim_rpc_locked(UDC_WIRE_SETUP, 0x00, setup, sizeof(setup), raw, sizeof(raw), &got, 1000);
     pthread_mutex_unlock(&g_udc.lock);
-
     if(rc != LIBUSB_SUCCESS || got < 9 || raw[1] != 0x02)
     {
         return rc != LIBUSB_SUCCESS ? rc : LIBUSB_ERROR_IO;
     }
-
     shim_cfg_wrap_t *wrap = calloc(1, sizeof(shim_cfg_wrap_t));
     if(wrap == NULL)
     {
         return LIBUSB_ERROR_NO_MEM;
     }
     wrap->magic = SHIM_CFG_MAGIC;
-
     struct libusb_config_descriptor *cfg = &wrap->desc;
     cfg->bLength             = raw[0];
     cfg->bDescriptorType     = raw[1];
@@ -592,7 +664,6 @@ static int shim_build_config_descriptor(uint8_t config_index,
     cfg->iConfiguration      = raw[6];
     cfg->bmAttributes        = raw[7];
     cfg->MaxPower            = raw[8];
-
     uint32_t total = cfg->wTotalLength < got ? cfg->wTotalLength : got;
     struct libusb_interface *ifaces = calloc(cfg->bNumInterfaces ? cfg->bNumInterfaces : 1, sizeof(struct libusb_interface));
     if(ifaces == NULL)
@@ -601,10 +672,8 @@ static int shim_build_config_descriptor(uint8_t config_index,
         return LIBUSB_ERROR_NO_MEM;
     }
     cfg->interface = ifaces;
-
     struct libusb_interface_descriptor *cur_alt = NULL;
     uint32_t pos = raw[0];
-
     while(pos + 2 <= total)
     {
         uint8_t dlen  = raw[pos];
@@ -613,7 +682,6 @@ static int shim_build_config_descriptor(uint8_t config_index,
         {
             break;
         }
-
         if(dtype == 0x04 && dlen >= 9)
         {
             uint8_t if_num = raw[pos + 2];
@@ -668,10 +736,8 @@ static int shim_build_config_descriptor(uint8_t config_index,
                 cur_alt->extra_length += dlen;
             }
         }
-
         pos += dlen;
     }
-
     *config = cfg;
     return LIBUSB_SUCCESS;
 }
@@ -686,8 +752,8 @@ static int my_libusb_get_config_descriptor(libusb_device *dev,
     }
     return shim_build_config_descriptor(config_index, config);
 }
-DYLD_INTERPOSE(my_libusb_get_config_descriptor, libusb_get_config_descriptor)
 
+DYLD_INTERPOSE(my_libusb_get_config_descriptor, libusb_get_config_descriptor)
 static int my_libusb_get_active_config_descriptor(libusb_device *dev,
                                                   struct libusb_config_descriptor **config)
 {
@@ -697,22 +763,20 @@ static int my_libusb_get_active_config_descriptor(libusb_device *dev,
     }
     return shim_build_config_descriptor(0, config);
 }
-DYLD_INTERPOSE(my_libusb_get_active_config_descriptor, libusb_get_active_config_descriptor)
 
+DYLD_INTERPOSE(my_libusb_get_active_config_descriptor, libusb_get_active_config_descriptor)
 static void my_libusb_free_config_descriptor(struct libusb_config_descriptor *config)
 {
     if(config == NULL)
     {
         return;
     }
-
     shim_cfg_wrap_t *wrap = (shim_cfg_wrap_t *)((uint8_t *)config - offsetof(shim_cfg_wrap_t, desc));
     if(wrap->magic != SHIM_CFG_MAGIC)
     {
         libusb_free_config_descriptor(config);
         return;
     }
-
     if(config->interface != NULL)
     {
         for(uint8_t i = 0; i < config->bNumInterfaces; i++)
@@ -731,8 +795,8 @@ static void my_libusb_free_config_descriptor(struct libusb_config_descriptor *co
     free((void *)config->extra);
     free(wrap);
 }
-DYLD_INTERPOSE(my_libusb_free_config_descriptor, libusb_free_config_descriptor)
 
+DYLD_INTERPOSE(my_libusb_free_config_descriptor, libusb_free_config_descriptor)
 static int my_libusb_open(libusb_device *dev,
                           libusb_device_handle **dev_handle)
 {
@@ -740,22 +804,19 @@ static int my_libusb_open(libusb_device *dev,
     {
         return libusb_open(dev, dev_handle);
     }
-
     pthread_mutex_lock(&g_udc.lock);
     shim_poll_socket_locked(50);
     bool ok = (g_udc.conn_fd >= 0 && g_udc.attached);
     pthread_mutex_unlock(&g_udc.lock);
-
     if(!ok)
     {
         return LIBUSB_ERROR_NO_DEVICE;
     }
-
     *dev_handle = (libusb_device_handle *)&g_udc.handle;
     return LIBUSB_SUCCESS;
 }
-DYLD_INTERPOSE(my_libusb_open, libusb_open)
 
+DYLD_INTERPOSE(my_libusb_open, libusb_open)
 static void my_libusb_close(libusb_device_handle *dev_handle)
 {
     if(!is_shim_handle(dev_handle))
@@ -763,8 +824,8 @@ static void my_libusb_close(libusb_device_handle *dev_handle)
         libusb_close(dev_handle);
     }
 }
-DYLD_INTERPOSE(my_libusb_close, libusb_close)
 
+DYLD_INTERPOSE(my_libusb_close, libusb_close)
 static int my_libusb_get_configuration(libusb_device_handle *dev_handle,
                                        int *config)
 {
@@ -776,17 +837,14 @@ static int my_libusb_get_configuration(libusb_device_handle *dev_handle,
     {
         return LIBUSB_ERROR_INVALID_PARAM;
     }
-
     /* Standard device GET_CONFIGURATION, one byte IN. */
     uint8_t setup[8] = { 0x80, 0x08, 0, 0, 0, 0, 1, 0 };
     uint8_t value = 0;
     uint32_t got = 0;
-
     pthread_mutex_lock(&g_udc.lock);
     int rc = shim_rpc_locked(UDC_WIRE_SETUP, 0, setup, sizeof(setup),
                              &value, sizeof(value), &got, 1000);
     pthread_mutex_unlock(&g_udc.lock);
-
     if(rc != LIBUSB_SUCCESS)
     {
         return rc;
@@ -798,8 +856,8 @@ static int my_libusb_get_configuration(libusb_device_handle *dev_handle,
     *config = value;
     return LIBUSB_SUCCESS;
 }
-DYLD_INTERPOSE(my_libusb_get_configuration, libusb_get_configuration)
 
+DYLD_INTERPOSE(my_libusb_get_configuration, libusb_get_configuration)
 static int my_libusb_set_configuration(libusb_device_handle *dev_handle,
                                        int configuration)
 {
@@ -807,15 +865,14 @@ static int my_libusb_set_configuration(libusb_device_handle *dev_handle,
     {
         return libusb_set_configuration(dev_handle, configuration);
     }
-
     uint8_t setup[8] = { 0x00, 0x09, (uint8_t)configuration, 0x00, 0x00, 0x00, 0x00, 0x00 };
     pthread_mutex_lock(&g_udc.lock);
     int rc = shim_rpc_locked(UDC_WIRE_SETUP, 0x00, setup, sizeof(setup), NULL, 0, NULL, 1000);
     pthread_mutex_unlock(&g_udc.lock);
     return rc;
 }
-DYLD_INTERPOSE(my_libusb_set_configuration, libusb_set_configuration)
 
+DYLD_INTERPOSE(my_libusb_set_configuration, libusb_set_configuration)
 static int my_libusb_claim_interface(libusb_device_handle *dev_handle,
                                      int interface_number)
 {
@@ -826,8 +883,8 @@ static int my_libusb_claim_interface(libusb_device_handle *dev_handle,
     }
     return libusb_claim_interface(dev_handle, interface_number);
 }
-DYLD_INTERPOSE(my_libusb_claim_interface, libusb_claim_interface)
 
+DYLD_INTERPOSE(my_libusb_claim_interface, libusb_claim_interface)
 static int my_libusb_release_interface(libusb_device_handle *dev_handle,
                                        int interface_number)
 {
@@ -838,8 +895,8 @@ static int my_libusb_release_interface(libusb_device_handle *dev_handle,
     }
     return libusb_release_interface(dev_handle, interface_number);
 }
-DYLD_INTERPOSE(my_libusb_release_interface, libusb_release_interface)
 
+DYLD_INTERPOSE(my_libusb_release_interface, libusb_release_interface)
 static int my_libusb_set_interface_alt_setting(libusb_device_handle *dev_handle,
                                                int interface_number,
                                                int alternate_setting)
@@ -848,22 +905,20 @@ static int my_libusb_set_interface_alt_setting(libusb_device_handle *dev_handle,
     {
         return libusb_set_interface_alt_setting(dev_handle, interface_number, alternate_setting);
     }
-
     uint8_t setup[8] = { 0x01, 0x0B, (uint8_t)alternate_setting, 0x00, (uint8_t)interface_number, 0x00, 0x00, 0x00 };
     pthread_mutex_lock(&g_udc.lock);
     int rc = shim_rpc_locked(UDC_WIRE_SETUP, 0x00, setup, sizeof(setup), NULL, 0, NULL, 1000);
     pthread_mutex_unlock(&g_udc.lock);
     return rc;
 }
-DYLD_INTERPOSE(my_libusb_set_interface_alt_setting, libusb_set_interface_alt_setting)
 
+DYLD_INTERPOSE(my_libusb_set_interface_alt_setting, libusb_set_interface_alt_setting)
 static int my_libusb_reset_device(libusb_device_handle *dev_handle)
 {
     if(!is_shim_handle(dev_handle))
     {
         return libusb_reset_device(dev_handle);
     }
-
     pthread_mutex_lock(&g_udc.lock);
     if(g_udc.conn_fd >= 0)
     {
@@ -881,11 +936,10 @@ static int my_libusb_reset_device(libusb_device_handle *dev_handle)
     }
     bool still_attached = (g_udc.conn_fd >= 0 && g_udc.attached);
     pthread_mutex_unlock(&g_udc.lock);
-
     return still_attached ? LIBUSB_SUCCESS : LIBUSB_ERROR_NO_DEVICE;
 }
-DYLD_INTERPOSE(my_libusb_reset_device, libusb_reset_device)
 
+DYLD_INTERPOSE(my_libusb_reset_device, libusb_reset_device)
 static int my_libusb_control_transfer(libusb_device_handle *dev_handle,
                                       uint8_t request_type,
                                       uint8_t bRequest,
@@ -899,7 +953,6 @@ static int my_libusb_control_transfer(libusb_device_handle *dev_handle,
     {
         return libusb_control_transfer(dev_handle, request_type, bRequest, wValue, wIndex, data, wLength, timeout);
     }
-
     uint8_t packet[8 + 65536];
     packet[0] = request_type;
     packet[1] = bRequest;
@@ -909,11 +962,9 @@ static int my_libusb_control_transfer(libusb_device_handle *dev_handle,
     packet[5] = (uint8_t)(wIndex >> 8);
     packet[6] = (uint8_t)(wLength & 0xFF);
     packet[7] = (uint8_t)(wLength >> 8);
-
     pthread_mutex_lock(&g_udc.lock);
     int rc;
     uint32_t got = 0;
-
     if(request_type & 0x80)
     {
         rc = shim_rpc_locked(UDC_WIRE_SETUP, 0x00, packet, 8, data, wLength, &got, timeout);
@@ -927,12 +978,11 @@ static int my_libusb_control_transfer(libusb_device_handle *dev_handle,
         rc = shim_rpc_locked(UDC_WIRE_SETUP, 0x00, packet, 8U + wLength, NULL, 0, NULL, timeout);
         got = wLength;
     }
-
     pthread_mutex_unlock(&g_udc.lock);
     return (rc == LIBUSB_SUCCESS) ? (int)got : rc;
 }
-DYLD_INTERPOSE(my_libusb_control_transfer, libusb_control_transfer)
 
+DYLD_INTERPOSE(my_libusb_control_transfer, libusb_control_transfer)
 static int my_libusb_get_string_descriptor_ascii(libusb_device_handle *dev_handle,
                                                    uint8_t desc_index,
                                                    unsigned char *data,
@@ -942,7 +992,6 @@ static int my_libusb_get_string_descriptor_ascii(libusb_device_handle *dev_handl
     {
         return libusb_get_string_descriptor_ascii(dev_handle, desc_index, data, length);
     }
-
     uint8_t raw[256] = { 0 };
     int rc = my_libusb_control_transfer(dev_handle,
                                         0x80,
@@ -960,7 +1009,6 @@ static int my_libusb_get_string_descriptor_ascii(libusb_device_handle *dev_handl
     {
         return LIBUSB_ERROR_IO;
     }
-
     int chars = (raw[0] - 2) / 2;
     int out_idx = 0;
     for(int i = 0; i < chars && out_idx < length - 1; i++)
@@ -970,8 +1018,8 @@ static int my_libusb_get_string_descriptor_ascii(libusb_device_handle *dev_handl
     data[out_idx] = '\0';
     return out_idx;
 }
-DYLD_INTERPOSE(my_libusb_get_string_descriptor_ascii, libusb_get_string_descriptor_ascii)
 
+DYLD_INTERPOSE(my_libusb_get_string_descriptor_ascii, libusb_get_string_descriptor_ascii)
 static int my_libusb_bulk_transfer(libusb_device_handle *dev_handle,
                                    unsigned char endpoint,
                                    unsigned char *data,
@@ -983,11 +1031,9 @@ static int my_libusb_bulk_transfer(libusb_device_handle *dev_handle,
     {
         return libusb_bulk_transfer(dev_handle, endpoint, data, length, actual_length, timeout);
     }
-
     pthread_mutex_lock(&g_udc.lock);
     int rc;
     uint32_t got = 0;
-
     if(endpoint & 0x80)
     {
         rc = shim_rpc_locked(UDC_WIRE_BULK_IN, endpoint, NULL, 0, data, (uint32_t)length, &got, timeout);
@@ -997,13 +1043,200 @@ static int my_libusb_bulk_transfer(libusb_device_handle *dev_handle,
         rc = shim_rpc_locked(UDC_WIRE_BULK_OUT, endpoint, data, (uint32_t)length, NULL, 0, NULL, timeout);
         got = (uint32_t)length;
     }
-
     pthread_mutex_unlock(&g_udc.lock);
-
     if(actual_length != NULL)
     {
         *actual_length = (rc == LIBUSB_SUCCESS) ? (int)got : 0;
     }
     return rc;
 }
+
 DYLD_INTERPOSE(my_libusb_bulk_transfer, libusb_bulk_transfer)
+
+#ifdef __linux__
+#undef libusb_get_device_list
+#undef libusb_free_device_list
+#undef libusb_ref_device
+#undef libusb_unref_device
+#undef libusb_get_bus_number
+#undef libusb_get_device_address
+#undef libusb_get_port_numbers
+#undef libusb_get_device_speed
+#undef libusb_get_device_descriptor
+#undef libusb_get_config_descriptor
+#undef libusb_get_active_config_descriptor
+#undef libusb_free_config_descriptor
+#undef libusb_open
+#undef libusb_close
+#undef libusb_get_configuration
+#undef libusb_set_configuration
+#undef libusb_claim_interface
+#undef libusb_release_interface
+#undef libusb_set_interface_alt_setting
+#undef libusb_reset_device
+#undef libusb_control_transfer
+#undef libusb_get_string_descriptor_ascii
+#undef libusb_bulk_transfer
+
+__attribute__((visibility("default")))
+ssize_t libusb_get_device_list(libusb_context *ctx, libusb_device ***list)
+{
+    pthread_once(&real_usb_once, resolve_real_usb);
+    return my_libusb_get_device_list(ctx, list);
+}
+
+__attribute__((visibility("default")))
+void libusb_free_device_list(libusb_device **list, int unref_devices)
+{
+    pthread_once(&real_usb_once, resolve_real_usb);
+    my_libusb_free_device_list(list, unref_devices);
+}
+
+__attribute__((visibility("default")))
+libusb_device * libusb_ref_device(libusb_device *dev)
+{
+    pthread_once(&real_usb_once, resolve_real_usb);
+    return my_libusb_ref_device(dev);
+}
+
+__attribute__((visibility("default")))
+void libusb_unref_device(libusb_device *dev)
+{
+    pthread_once(&real_usb_once, resolve_real_usb);
+    my_libusb_unref_device(dev);
+}
+
+__attribute__((visibility("default")))
+uint8_t libusb_get_bus_number(libusb_device *dev)
+{
+    pthread_once(&real_usb_once, resolve_real_usb);
+    return my_libusb_get_bus_number(dev);
+}
+
+__attribute__((visibility("default")))
+uint8_t libusb_get_device_address(libusb_device *dev)
+{
+    pthread_once(&real_usb_once, resolve_real_usb);
+    return my_libusb_get_device_address(dev);
+}
+
+__attribute__((visibility("default")))
+int libusb_get_port_numbers(libusb_device *dev, uint8_t *ports, int ports_len)
+{
+    pthread_once(&real_usb_once, resolve_real_usb);
+    return my_libusb_get_port_numbers(dev, ports, ports_len);
+}
+
+__attribute__((visibility("default")))
+int libusb_get_device_speed(libusb_device *dev)
+{
+    pthread_once(&real_usb_once, resolve_real_usb);
+    return my_libusb_get_device_speed(dev);
+}
+
+__attribute__((visibility("default")))
+int libusb_get_device_descriptor(libusb_device *dev, struct libusb_device_descriptor *desc)
+{
+    pthread_once(&real_usb_once, resolve_real_usb);
+    return my_libusb_get_device_descriptor(dev, desc);
+}
+
+__attribute__((visibility("default")))
+int libusb_get_config_descriptor(libusb_device *dev, uint8_t config_index, struct libusb_config_descriptor **config)
+{
+    pthread_once(&real_usb_once, resolve_real_usb);
+    return my_libusb_get_config_descriptor(dev, config_index, config);
+}
+
+__attribute__((visibility("default")))
+int libusb_get_active_config_descriptor(libusb_device *dev, struct libusb_config_descriptor **config)
+{
+    pthread_once(&real_usb_once, resolve_real_usb);
+    return my_libusb_get_active_config_descriptor(dev, config);
+}
+
+__attribute__((visibility("default")))
+void libusb_free_config_descriptor(struct libusb_config_descriptor *config)
+{
+    pthread_once(&real_usb_once, resolve_real_usb);
+    my_libusb_free_config_descriptor(config);
+}
+
+__attribute__((visibility("default")))
+int libusb_open(libusb_device *dev, libusb_device_handle **dev_handle)
+{
+    pthread_once(&real_usb_once, resolve_real_usb);
+    return my_libusb_open(dev, dev_handle);
+}
+
+__attribute__((visibility("default")))
+void libusb_close(libusb_device_handle *dev_handle)
+{
+    pthread_once(&real_usb_once, resolve_real_usb);
+    my_libusb_close(dev_handle);
+}
+
+__attribute__((visibility("default")))
+int libusb_get_configuration(libusb_device_handle *dev_handle, int *config)
+{
+    pthread_once(&real_usb_once, resolve_real_usb);
+    return my_libusb_get_configuration(dev_handle, config);
+}
+
+__attribute__((visibility("default")))
+int libusb_set_configuration(libusb_device_handle *dev_handle, int configuration)
+{
+    pthread_once(&real_usb_once, resolve_real_usb);
+    return my_libusb_set_configuration(dev_handle, configuration);
+}
+
+__attribute__((visibility("default")))
+int libusb_claim_interface(libusb_device_handle *dev_handle, int interface_number)
+{
+    pthread_once(&real_usb_once, resolve_real_usb);
+    return my_libusb_claim_interface(dev_handle, interface_number);
+}
+
+__attribute__((visibility("default")))
+int libusb_release_interface(libusb_device_handle *dev_handle, int interface_number)
+{
+    pthread_once(&real_usb_once, resolve_real_usb);
+    return my_libusb_release_interface(dev_handle, interface_number);
+}
+
+__attribute__((visibility("default")))
+int libusb_set_interface_alt_setting(libusb_device_handle *dev_handle, int interface_number, int alternate_setting)
+{
+    pthread_once(&real_usb_once, resolve_real_usb);
+    return my_libusb_set_interface_alt_setting(dev_handle, interface_number, alternate_setting);
+}
+
+__attribute__((visibility("default")))
+int libusb_reset_device(libusb_device_handle *dev_handle)
+{
+    pthread_once(&real_usb_once, resolve_real_usb);
+    return my_libusb_reset_device(dev_handle);
+}
+
+__attribute__((visibility("default")))
+int libusb_control_transfer(libusb_device_handle *dev_handle, uint8_t request_type, uint8_t bRequest, uint16_t wValue, uint16_t wIndex, unsigned char *data, uint16_t wLength, unsigned int timeout)
+{
+    pthread_once(&real_usb_once, resolve_real_usb);
+    return my_libusb_control_transfer(dev_handle, request_type, bRequest, wValue, wIndex, data, wLength, timeout);
+}
+
+__attribute__((visibility("default")))
+int libusb_get_string_descriptor_ascii(libusb_device_handle *dev_handle, uint8_t desc_index, unsigned char *data, int length)
+{
+    pthread_once(&real_usb_once, resolve_real_usb);
+    return my_libusb_get_string_descriptor_ascii(dev_handle, desc_index, data, length);
+}
+
+__attribute__((visibility("default")))
+int libusb_bulk_transfer(libusb_device_handle *dev_handle, unsigned char endpoint, unsigned char *data, int length, int *actual_length, unsigned int timeout)
+{
+    pthread_once(&real_usb_once, resolve_real_usb);
+    return my_libusb_bulk_transfer(dev_handle, endpoint, data, length, actual_length, timeout);
+}
+
+#endif
