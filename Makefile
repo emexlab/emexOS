@@ -94,6 +94,16 @@ run-dfu-verbose: all $(NVRAM_TOOL)
 	$(NVRAM_TOOL) -f "$(NVRAM)" boot-args=-v
 	$(EMEX64VM) -f $(FIRMWARE) --ecid $$(cat $(ECID)) --display on --display:resolution 800 600 -m:gb 2
 
+Build/linux.img4:
+	linux/build.sh
+
+Build/irecovery/bin/irecovery:
+	sh tools/irecovery/build.sh
+
+run-dfu-linux-verbose: all $(NVRAM_TOOL) Build/irecovery/bin/irecovery Build/linux.img4
+	$(NVRAM_TOOL) -f "$(NVRAM)" boot-args=-v
+	sh ./bootl.sh
+
 clean:
 	rm -rf $(EBOOT_BUILD)
 	rm -rf $(EMEXTOOLCHAIN_BUILD)
