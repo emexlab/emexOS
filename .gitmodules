@@ -4,3 +4,6 @@
 [submodule "EmexToolchain"]
 	path = EmexToolchain
 	url = https://github.com/emexlab/emex64
+[submodule "tools/libirecovery"]
+	path = tools/libirecovery
+	url = https://github.com/libimobiledevice/libirecovery.git
