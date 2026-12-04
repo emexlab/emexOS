@@ -38,8 +38,10 @@
 #include <dlfcn.h>
 #endif
 #define UDC_DEFAULT_SOCK_PATH   "/tmp/emex64-udc.sock"
-#define SHIM_MAGIC              0x454D455855444330ULL*   /* "EMEXUDC0" */*
-#define SHIM_CFG_MAGIC          0x454D455843464730ULL*   /* "EMEXCFG0" */*
+
+#define SHIM_MAGIC          0x454D455855444330ULL
+#define SHIM_CFG_MAGIC      0x454D455843464730ULL
+
 #ifdef __APPLE__
 #define DYLD_INTERPOSE(_replacement, _replacee) \
     __attribute__((used)) static struct { \
