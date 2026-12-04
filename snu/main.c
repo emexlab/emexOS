@@ -97,6 +97,8 @@ void kernel_main(struct e64_boot_info *info)
     }
     printf("UTEST: mapped page frame %p at %p as readable and writable (stack)\n", (void *)ustack, (void *)kstack);
 
+    goto fail;
+
     printf("UTEST: entering user pmap\n");
     pmap_activate(user_pmap);
 
