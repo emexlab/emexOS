@@ -28,6 +28,7 @@
 #include <arch/emex64/spinlock.h>
 #include <eboot_api.h>
 #include <stdbool.h>
+#include <exception.h>
 
 #define EMEX64_KHEAP_BASE       0x0010000000000000ULL
 #define EMEX64_KHEAP_LIMIT      0x001FFFFFFFF00000ULL
@@ -319,7 +320,8 @@ void *krealloc(void *ptr, size_t new_size)
     kheap_block_t *blk = (kheap_block_t *)((uint8_t *)ptr - sizeof(kheap_block_t));
     if(blk->magic != KHEAP_MAGIC || (blk->flags & KHEAP_FLAG_FREE) != 0)
     {
-        //kpanic("krealloc on invalid or freed block @ %p", ptr);
+        //panic("krealloc on invalid or freed block @ %p", ptr);
+        panic("KMALLOC: krealloc on invalid or freed block");
     }
 
     if(blk->size >= new_size)
@@ -348,12 +350,14 @@ static void kfree_locked(void *ptr)
     kheap_block_t *blk = (kheap_block_t *)((uint8_t *)ptr - sizeof(kheap_block_t));
     if(blk->magic != KHEAP_MAGIC)
     {
-        //kpanic("kfree on corrupted or non-heap pointer @ %p", ptr);
+        //panic("kfree on corrupted or non-heap pointer @ %p", ptr);
+        panic("KMALLOC: kfree on corrupted or non-heap pointer");
     }
 
     if((blk->flags & KHEAP_FLAG_FREE) != 0)
     {
-        //kpanic("double kfree detected @ %p", ptr);
+        //panic("double kfree detected @ %p", ptr);
+        panic("KMALLOC: double kfree detected");
     }
 
     if((blk->flags & KHEAP_FLAG_LARGE) != 0)

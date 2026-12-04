@@ -25,6 +25,7 @@
 #include <mm/kmalloc.h>
 #include <eboot_api.h>
 #include <arch/emex64/csr.h>
+#include <stdarg.h>
 
 static const char *exception_str = NULL;
 static const char *exception_names[] = {
@@ -106,9 +107,9 @@ void exception_handler_bootstrap(void)
     icm_register_handler(EMEX64_IC_IRQ_EXCEPTION, exception_handler);
 }
 
-void panic(const char *why)
+void panic(const char *reason)
 {
-    exception_str = why;
+    exception_str = reason;
     __asm__ __volatile__("brk 0" ::: "memory");
     __builtin_unreachable();
 }
