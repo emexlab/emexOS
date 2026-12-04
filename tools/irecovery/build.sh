@@ -36,7 +36,13 @@ echo "== building libirecovery"
 
 cd "$SRC"
 
-make clean
+if [ ! -f configure ]; then
+    autoreconf -fiv
+fi
+
+if [ -f Makefile ]; then
+    make clean
+fi
 
 ./configure \
     --without-iokit \
