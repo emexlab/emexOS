@@ -1498,19 +1498,31 @@ for p in usr/bin/passwd usr/bin/su usr/bin/chsh usr/bin/chfn usr/bin/newgrp \
 done
 
 # Create boot payloads
-ROOTFS="$HERE/build-gnu/rootfs"
-ln -sfn /usr/lib/systemd/systemd "$ROOTFS/init"
+echo "== building signed Linux recovery ramdisk payloads"
 
-(
-    cd "$ROOTFS"
-    find . -print | cpio -o -H newc
-) | gzip -9 > $HERE/../Build/ramdisk.cpio.gz
+OUT="$HERE/../Build"
+EBOOT="$HERE/../eBoot/Build"
+IMG4="$EBOOT/tools/img4"
+ECID=$(cat "$EBOOT/ecid")
+KEYS="${IMG4_KEYS:-$HOME/.emexlabs/img4}"
 
-IMG4=$HERE/../eBoot/Build/tools/img4
-ECID=$(cat $HERE/eBoot/Build/ecid)
-KEYS="$HOME/.emexlabs/img4"
+mkdir -p "$OUT"
+
+ln -sfn /usr/lib/systemd/systemd "$ROOT/init"
+
+(cd "$ROOT"; find . -print | cpio -o -H newc) |
+    lz4 -l -1 -c > "$OUT/ramdisk.cpio.lz4"
 
 "$IMG4" --ecid "$ECID" sign "$KEYS" \
     rdsk "emexOS Linux Ramdisk" \
-    $HERE/../Build/ramdisk.cpio.gz \
-    $HERE/../Build/ramdisk.img4
+    "$OUT/ramdisk.cpio.lz4" \
+    "$OUT/ramdisk.img4"
+
+"$EMEX64_LLVM/llvm-strip" --strip-debug \
+    -o "$OUT/linux.elf" \
+    "$BUILD/linux/vmlinux"
+
+"$IMG4" --ecid "$ECID" sign "$KEYS" \
+    krnl "emexOS Linux Kernel" \
+    "$OUT/linux.elf" \
+    "$OUT/linux.img4"

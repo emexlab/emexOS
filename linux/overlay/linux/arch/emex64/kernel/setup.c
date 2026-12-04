@@ -19,6 +19,10 @@
 #include <linux/start_kernel.h>
 #include <linux/string.h>
 #include <linux/utsname.h>
+#include <linux/tty_flip.h>
+#include <linux/input.h>
+#include <linux/slab.h>
+#include <linux/io.h>
 #include <asm/bootinfo.h>
 #include <asm/csr.h>
 #include <asm/efi.h>
@@ -65,13 +69,14 @@ asmlinkage void __init setup_boot_info(unsigned long *bi)
             b->cmdline = cmdline;
         }
     }
+
 #ifdef CONFIG_BLK_DEV_INITRD
     if(bi[BI_VERSION] >= 6)
     {
         phys_initrd_start = bi[BI_RAMDISK_BASE];
         phys_initrd_size = bi[BI_RAMDISK_SIZE];
     }
-#endif
+#endif /* CONFIG_BLK_DEV_INITRD */
 }
 
 static void __init emex64_efi_reserve(void)
@@ -108,6 +113,7 @@ static void __init emex64_efi_reserve(void)
                 break;
         }
     }
+
     pr_info("emex64: UEFI keeps %lu KiB, system table at 0x%lx\n", reserved >> 10, b->efi_system_table);
 }
 
@@ -131,6 +137,7 @@ static struct console early_uart_console = {
     .flags    = CON_PRINTBUFFER | CON_BOOT,
     .index    = -1,
 };
+
 bool emex64_boot_console_used;
 bool emex64_display;
 void __init emex64_early_console(void)
@@ -151,15 +158,14 @@ static void __init emex64_initrd_reserve(void)
         return;
     }
     if(!phys_initrd_start || !phys_initrd_size ||
-       phys_initrd_start >= b->memory_size ||
-       phys_initrd_size > b->memory_size - phys_initrd_start)
+        phys_initrd_start >= b->memory_size ||
+        phys_initrd_size > b->memory_size - phys_initrd_start)
     {
         panic("emex64: invalid ramdisk range");
     }
     base = phys_initrd_start & PAGE_MASK;
     size = PAGE_ALIGN(phys_initrd_start + phys_initrd_size) - base;
-    if(!memblock_is_region_memory(base, size) ||
-       memblock_is_region_reserved(base, size))
+    if(!memblock_is_region_memory(base, size) || memblock_is_region_reserved(base, size))
     {
         panic("emex64: ramdisk outside RAM or overlaps reserved memory");
     }
@@ -169,10 +175,8 @@ static void __init emex64_initrd_reserve(void)
     }
     initrd_start = (unsigned long)__va(phys_initrd_start);
     initrd_end = initrd_start + phys_initrd_size;
-    pr_info("emex64: external ramdisk at 0x%llx, size=%llu bytes\n",
-            (unsigned long long)phys_initrd_start,
-            (unsigned long long)phys_initrd_size);
-#endif
+    pr_info("emex64: external ramdisk at 0x%llx, size=%llu bytes\n", (unsigned long long)phys_initrd_start, (unsigned long long)phys_initrd_size);
+#endif /* CONFIG_BLK_DEV_INITRD */
 }
 
 /*
@@ -411,12 +415,11 @@ static const u8 iso_font[256][16] = {
     [255] = { 0x00, 0x00, 0x36, 0x36, 0x00, 0x63, 0x63, 0x36, 0x36, 0x1c, 0x1c, 0x0c, 0x0c, 0x06, 0x03, 0x00 },
 };
 
-/* Native eBEC indexed framebuffer console. No firmware code is executed. */
+/* Native eBEC indexed framebuffer console. */
 #define EBOOT_GLYPH_W 8UL
 #define EBOOT_GLYPH_H 16UL
 #define EBOOT_MARGIN 2UL
 #define EBOOT_TEXT_COLOR 0xff
-/* These are the existing ABI v6 slots in struct e64_boot_info. */
 #define EBOOT_BI_SCREEN_Y 14
 #define EBOOT_BI_FB_STRIDE 18
 #define EBOOT_BI_FB_FORMAT 19
@@ -426,8 +429,29 @@ static struct {
     u8 *background;
     unsigned long width, height, stride, line, column, rows, cols;
 } eboot_screen;
+
 static phys_addr_t eboot_background_pa __initdata;
 static DEFINE_RAW_SPINLOCK(eboot_screen_lock);
+
+#define EBOOT_GPU_PALETTE 0x1000UL
+#define EBOOT_GPU_REGS_SIZE (EBOOT_GPU_PALETTE + 256 * 8)
+
+static const u32 eboot_ansi_rgb[16] = {
+    0x000000, 0xaa0000, 0x00aa00, 0xaa5500,
+    0x0000aa, 0xaa00aa, 0x00aaaa, 0xaaaaaa,
+    0x555555, 0xff5555, 0x55ff55, 0xffff55,
+    0x5555ff, 0xff55ff, 0x55ffff, 0xffffff,
+};
+
+static u8 eboot_ansi_index[16];
+static bool eboot_color_pixel[256];
+static bool eboot_colors_ready;
+static int eboot_fg = -1;
+static bool eboot_bright, eboot_underline, eboot_reverse;
+static bool eboot_cursor_enabled = true;
+static bool eboot_wrap = true, eboot_pending_wrap;
+static bool eboot_app_cursor;
+static unsigned long eboot_saved_line, eboot_saved_column;
 
 static u8 eboot_compose(bool text, u8 under)
 {
@@ -441,27 +465,51 @@ static bool eboot_is_text(u8 pixel, u8 under)
 
 static void eboot_scroll(void)
 {
-    unsigned long x, y;
     unsigned long top = EBOOT_MARGIN;
     unsigned long bottom = top + eboot_screen.rows * EBOOT_GLYPH_H;
 
-    for(y = top; y < bottom; y++)
-    {
-        volatile u8 *to = eboot_screen.fb + y * eboot_screen.stride;
-        u8 *under = eboot_screen.background + y * eboot_screen.width;
-        bool has_from = y + EBOOT_GLYPH_H < bottom;
+    unsigned long width = eboot_screen.cols * EBOOT_GLYPH_W;
+    unsigned long stride = eboot_screen.stride;
+    unsigned long bg_stride = eboot_screen.width;
 
-        for(x = EBOOT_MARGIN; x < EBOOT_MARGIN + eboot_screen.cols * EBOOT_GLYPH_W; x++)
+    for(unsigned long y = top; y < bottom - EBOOT_GLYPH_H; y++)
+    {
+        unsigned long sy = y + EBOOT_GLYPH_H;
+
+        u8 *dst = (u8 *)eboot_screen.fb + y * stride + EBOOT_MARGIN;
+        const u8 *src = (const u8 *)eboot_screen.fb + sy * stride + EBOOT_MARGIN;
+        const u8 *bg_dst = eboot_screen.background + y * bg_stride + EBOOT_MARGIN;
+        const u8 *bg_src = eboot_screen.background + sy * bg_stride + EBOOT_MARGIN;
+
+        /*
+         * Fast path: identical backgrounds require
+         * no recompositing.
+         */
+        if(memcmp(bg_dst, bg_src, width) == 0)
         {
-            bool text = false;
-            if(has_from)
-            {
-                unsigned long sy = y + EBOOT_GLYPH_H;
-                text = eboot_is_text(eboot_screen.fb[sy * eboot_screen.stride + x],
-                                    eboot_screen.background[sy * eboot_screen.width + x]);
-            }
-            to[x] = eboot_compose(text, under[x]);
+            memmove(dst, src, width);
+            continue;
         }
+
+        for(unsigned long x = 0; x < width; x++)
+        {
+            u8 pixel = src[x];
+
+            if(eboot_color_pixel[pixel])
+            {
+                dst[x] = pixel;
+            }
+            else
+            {
+                dst[x] = eboot_compose(eboot_is_text(pixel, bg_src[x]), bg_dst[x]);
+            }
+        }
+    }
+
+    for(unsigned long y = bottom - EBOOT_GLYPH_H;
+        y < bottom; y++)
+    {
+        memcpy((u8 *)eboot_screen.fb + y * stride + EBOOT_MARGIN, eboot_screen.background + y * bg_stride + EBOOT_MARGIN, width);
     }
 }
 
@@ -469,63 +517,416 @@ static void eboot_draw_glyph(u8 c, unsigned long x, unsigned long y)
 {
     unsigned long row, col;
     const u8 *glyph = iso_font[c];
+    int fg = eboot_fg;
+
+    if(eboot_bright && fg >= 0 && fg < 8)
+        fg += 8;
 
     for(row = 0; row < EBOOT_GLYPH_H; row++)
     {
         volatile u8 *dst = eboot_screen.fb + (y + row) * eboot_screen.stride;
         const u8 *under = eboot_screen.background + (y + row) * eboot_screen.width;
         for(col = 0; col < EBOOT_GLYPH_W; col++)
-            dst[x + col] = eboot_compose((glyph[row] >> col) & 1, under[x + col]);
+        {
+            bool text = (glyph[row] >> col) & 1;
+
+            if(eboot_underline && row == EBOOT_GLYPH_H - 2)
+                text = true;
+            if(eboot_reverse)
+                text = !text;
+
+            if(text && eboot_colors_ready && fg >= 0)
+                dst[x + col] = eboot_ansi_index[fg];
+            else
+                dst[x + col] = eboot_compose(text, under[x + col]);
+        }
     }
 }
 
-static void eboot_newline(void)
+/* Erase cells by restoring the inherited background, never the logo itself. */
+static void eboot_erase(unsigned long line, unsigned long first,
+                        unsigned long end)
 {
-    while(eboot_screen.column < eboot_screen.cols)
-    {
-        eboot_draw_glyph(' ', EBOOT_MARGIN + eboot_screen.column * EBOOT_GLYPH_W,
-                         EBOOT_MARGIN + eboot_screen.line * EBOOT_GLYPH_H);
-        eboot_screen.column++;
-    }
-    eboot_screen.column = 0;
+    unsigned long x = EBOOT_MARGIN + first * EBOOT_GLYPH_W;
+    unsigned long y = EBOOT_MARGIN + line * EBOOT_GLYPH_H;
+    unsigned long bytes = (end - first) * EBOOT_GLYPH_W;
+
+    for(unsigned long r = 0; r < EBOOT_GLYPH_H; r++)
+        memcpy((u8 *)eboot_screen.fb + (y + r) * eboot_screen.stride + x,
+               eboot_screen.background + (y + r) * eboot_screen.width + x,
+               bytes);
+}
+
+static void eboot_index(void)
+{
+    eboot_pending_wrap = false;
     if(eboot_screen.line + 1 >= eboot_screen.rows)
         eboot_scroll();
     else
         eboot_screen.line++;
 }
 
+static void eboot_newline(void)
+{
+    eboot_screen.column = 0;
+    eboot_index();
+}
+
+/* CSI and control strings may span arbitrary write boundaries. */
+enum { EBOOT_GROUND, EBOOT_ESC, EBOOT_CSI, EBOOT_OSC,
+       EBOOT_STRING, EBOOT_STRING_ESC, EBOOT_ESC_INTERMEDIATE };
+static unsigned int eboot_ansi_state, eboot_string_state;
+static unsigned int eboot_ansi_args[16];
+static unsigned int eboot_ansi_count;
+static bool eboot_ansi_invalid, eboot_ansi_private;
+
+static void eboot_sgr(unsigned int arg)
+{
+    if(arg == 0)
+    {
+        eboot_fg = -1;
+        eboot_bright = eboot_underline = eboot_reverse = false;
+    }
+    else if(arg == 1) eboot_bright = true;
+    else if(arg == 4) eboot_underline = true;
+    else if(arg == 7) eboot_reverse = true;
+    else if(arg == 22) eboot_bright = false;
+    else if(arg == 24) eboot_underline = false;
+    else if(arg == 27) eboot_reverse = false;
+    else if(arg == 39) eboot_fg = -1;
+    else if(arg >= 30 && arg <= 37) eboot_fg = arg - 30;
+    else if(arg >= 90 && arg <= 97) eboot_fg = arg - 90 + 8;
+}
+
+static void eboot_save_cursor(void)
+{
+    eboot_saved_line = eboot_screen.line;
+    eboot_saved_column = eboot_screen.column;
+}
+
+static void eboot_restore_cursor(void)
+{
+    eboot_screen.line = min(eboot_saved_line, eboot_screen.rows - 1);
+    eboot_screen.column = min(eboot_saved_column, eboot_screen.cols - 1);
+    eboot_pending_wrap = false;
+}
+
+static void eboot_shift_chars(unsigned long n,
+                              bool right)
+{
+    unsigned long col = eboot_screen.column;
+    unsigned long width = (eboot_screen.cols - col) * EBOOT_GLYPH_W;
+    unsigned long delta = min(n, eboot_screen.cols - col) * EBOOT_GLYPH_W;
+    unsigned long x = EBOOT_MARGIN + col * EBOOT_GLYPH_W;
+    unsigned long y = EBOOT_MARGIN + eboot_screen.line * EBOOT_GLYPH_H;
+
+    for(unsigned long r = 0; r < EBOOT_GLYPH_H; r++)
+    {
+        u8 *dst = (u8 *)eboot_screen.fb + (y + r) * eboot_screen.stride + x;
+        const u8 *bg = eboot_screen.background + (y + r) * eboot_screen.width + x;
+        unsigned long src_off = right ? 0 : delta;
+        unsigned long dst_off = right ? delta : 0;
+        unsigned long len = width - delta;
+
+        if(!memcmp(bg + src_off, bg + dst_off, len))
+        {
+            memmove(dst + dst_off, dst + src_off, len);
+        }
+        else
+        {
+            for(unsigned long i = 0; i < len; i++)
+            {
+                unsigned long k = right ? len - 1 - i : i;
+                u8 pixel = dst[src_off + k];
+                dst[dst_off + k] = eboot_color_pixel[pixel] ? pixel : eboot_compose(eboot_is_text(pixel, bg[src_off + k]), bg[dst_off + k]);
+            }
+        }
+        if(right)
+        {
+            memcpy(dst, bg, delta);
+        }
+        else
+        {
+            memcpy(dst + len, bg + len, delta);
+        }
+    }
+}
+
+static void eboot_csi(u8 c)
+{
+    unsigned long p = eboot_ansi_args[0];
+    unsigned long n = p ? p : 1;
+    unsigned long row = eboot_screen.line, col = eboot_screen.column;
+    unsigned long rows = eboot_screen.rows, cols = eboot_screen.cols;
+
+    if(eboot_ansi_private)
+    {
+        if(c == 'h' || c == 'l')
+        {
+            for(unsigned int i = 0; i <= eboot_ansi_count; i++)
+            {
+                switch(eboot_ansi_args[i])
+                {
+                    case 1: WRITE_ONCE(eboot_app_cursor, c == 'h'); break;
+                    case 7: eboot_wrap = c == 'h'; eboot_pending_wrap = false; break;
+                    case 25: eboot_cursor_enabled = c == 'h'; break;
+                }
+            }
+        }
+        return;
+    }
+    if(c == 'm')
+    {
+        for(unsigned int i = 0; i <= eboot_ansi_count; i++)
+        {
+            unsigned int arg = eboot_ansi_args[i];
+            if(arg == 38 || arg == 48 || arg == 58)
+            {
+                if(i + 2 <= eboot_ansi_count && eboot_ansi_args[i + 1] == 5)
+                {
+                    if(arg == 38 && eboot_ansi_args[i + 2] < 16)
+                        eboot_fg = eboot_ansi_args[i + 2];
+                    i += 2;
+                }
+                else if(i + 4 <= eboot_ansi_count && eboot_ansi_args[i + 1] == 2)
+                    i += 4;
+                else
+                    break;
+            }
+            else
+                eboot_sgr(arg);
+        }
+        return;
+    }
+    eboot_pending_wrap = false;
+    switch(c)
+    {
+        case 'A': eboot_screen.line = row - min(row, n); break;
+        case 'B': case 'e': eboot_screen.line = min(row + n, rows - 1); break;
+        case 'C': case 'a': eboot_screen.column = min(col + n, cols - 1); break;
+        case 'D': eboot_screen.column = col - min(col, n); break;
+        case 'E': eboot_screen.line = min(row + n, rows - 1); eboot_screen.column = 0; break;
+        case 'F': eboot_screen.line = row - min(row, n); eboot_screen.column = 0; break;
+        case 'G': case '`': eboot_screen.column = min(n - 1, cols - 1); break;
+        case 'd': eboot_screen.line = min(n - 1, rows - 1); break;
+        case 'H': case 'f':
+            eboot_screen.line = min(n - 1, rows - 1);
+            n = eboot_ansi_args[1] ? eboot_ansi_args[1] : 1;
+            eboot_screen.column = min(n - 1, cols - 1);
+            break;
+        case 'K':
+            if(p == 0) eboot_erase(row, col, cols);
+            else if(p == 1) eboot_erase(row, 0, col + 1);
+            else if(p == 2) eboot_erase(row, 0, cols);
+            break;
+        case 'J':
+            if(p == 0)
+            {
+                eboot_erase(row, col, cols);
+                for(unsigned long r = row + 1; r < rows; r++) eboot_erase(r, 0, cols);
+            }
+            else if(p == 1)
+            {
+                for(unsigned long r = 0; r < row; r++) eboot_erase(r, 0, cols);
+                eboot_erase(row, 0, col + 1);
+            }
+            else if(p == 2)
+                for(unsigned long r = 0; r < rows; r++) eboot_erase(r, 0, cols);
+            break;
+        case 'X': eboot_erase(row, col, min(col + n, cols)); break;
+        case '@': eboot_shift_chars(n, true); break;
+        case 'P': eboot_shift_chars(n, false); break;
+        case 'S':
+            for(unsigned long i = 0; i < min(n, rows); i++) eboot_scroll();
+            break;
+        case 's': eboot_save_cursor(); break;
+        case 'u': eboot_restore_cursor(); break;
+    }
+}
+
+static bool eboot_ansi_feed(u8 c)
+{
+    if(c == 0x18 || c == 0x1a)
+    {
+        eboot_ansi_state = EBOOT_GROUND;
+        return true;
+    }
+    if(eboot_ansi_state == EBOOT_STRING_ESC)
+    {
+        if(c == '\\' || (c == 7 && eboot_string_state == EBOOT_OSC))
+            eboot_ansi_state = EBOOT_GROUND;
+        else if(c != 0x1b)
+            eboot_ansi_state = eboot_string_state;
+        return true;
+    }
+    if(eboot_ansi_state == EBOOT_OSC || eboot_ansi_state == EBOOT_STRING)
+    {
+        if(c == 7 && eboot_ansi_state == EBOOT_OSC)
+            eboot_ansi_state = EBOOT_GROUND;
+        else if(c == 0x1b)
+        {
+            eboot_string_state = eboot_ansi_state;
+            eboot_ansi_state = EBOOT_STRING_ESC;
+        }
+        return true;
+    }
+    if(c == 0x1b)
+    {
+        eboot_ansi_state = EBOOT_ESC;
+        return true;
+    }
+    if(eboot_ansi_state == EBOOT_GROUND)
+        return false;
+    if(c < 0x20)
+        return false;
+    if(eboot_ansi_state == EBOOT_ESC_INTERMEDIATE)
+    {
+        if(c >= 0x30 && c <= 0x7e) eboot_ansi_state = EBOOT_GROUND;
+        return true;
+    }
+    if(eboot_ansi_state == EBOOT_ESC)
+    {
+        eboot_ansi_state = EBOOT_GROUND;
+        switch(c)
+        {
+            case '[':
+                eboot_ansi_state = EBOOT_CSI;
+                eboot_ansi_count = 0;
+                eboot_ansi_invalid = eboot_ansi_private = false;
+                memset(eboot_ansi_args, 0, sizeof(eboot_ansi_args));
+                break;
+            case ']': eboot_ansi_state = EBOOT_OSC; break;
+            case 'P': case 'X': case '^': case '_': eboot_ansi_state = EBOOT_STRING; break;
+            case '7': eboot_save_cursor(); break;
+            case '8': eboot_restore_cursor(); break;
+            case 'D': eboot_index(); break;
+            case 'E': eboot_newline(); break;
+            case 'c':
+                eboot_sgr(0);
+                eboot_cursor_enabled = eboot_wrap = true;
+                WRITE_ONCE(eboot_app_cursor, false);
+                eboot_pending_wrap = false;
+                eboot_screen.line = eboot_screen.column = 0;
+                for(unsigned long r = 0; r < eboot_screen.rows; r++)
+                    eboot_erase(r, 0, eboot_screen.cols);
+                break;
+            default:
+                if(c >= 0x20 && c <= 0x2f) eboot_ansi_state = EBOOT_ESC_INTERMEDIATE;
+                break;
+        }
+        return true;
+    }
+    if(c == '?' && !eboot_ansi_count && !eboot_ansi_args[0])
+    {
+        eboot_ansi_private = true;
+        return true;
+    }
+    if(c >= '0' && c <= '9')
+    {
+        unsigned int *arg = &eboot_ansi_args[eboot_ansi_count];
+        if(*arg <= 1000) *arg = *arg * 10 + c - '0';
+        else eboot_ansi_invalid = true;
+        return true;
+    }
+    if(c == ';')
+    {
+        if(eboot_ansi_count + 1 < ARRAY_SIZE(eboot_ansi_args)) eboot_ansi_count++;
+        else eboot_ansi_invalid = true;
+        return true;
+    }
+    if(c >= 0x40 && c <= 0x7e)
+    {
+        if(!eboot_ansi_invalid) eboot_csi(c);
+        eboot_ansi_state = EBOOT_GROUND;
+        return true;
+    }
+    eboot_ansi_invalid = true;
+    return true;
+}
+
 static void eboot_screen_putc(u8 c)
 {
-    if(c == '\n')
-    {
-        eboot_newline();
-        return;
-    }
-    if(c == '\r')
-    {
-        eboot_screen.column = 0;
-        return;
-    }
+    if(eboot_ansi_feed(c)) return;
+    if(c == '\n' || c == '\v' || c == '\f') { eboot_newline(); return; }
+    if(c == '\r') { eboot_screen.column = 0; eboot_pending_wrap = false; return; }
     if(c == '\b')
     {
-        if(eboot_screen.column)
-            eboot_screen.column--;
+        if(eboot_pending_wrap) eboot_pending_wrap = false;
+        else if(eboot_screen.column) eboot_screen.column--;
         return;
     }
     if(c == '\t')
     {
-        unsigned int n = 8 - (eboot_screen.column & 7);
-        while(n--)
-            eboot_screen_putc(' ');
+        eboot_pending_wrap = false;
+        eboot_screen.column = min((eboot_screen.column + 8) & ~7UL,
+                                  eboot_screen.cols - 1);
         return;
     }
-    if(c < 32 || (c >= 127 && c < 160))
-        return;
-    if(eboot_screen.column >= eboot_screen.cols)
-        eboot_newline();
+    if(c < 32 || (c >= 127 && c < 160)) return;
+    if(eboot_pending_wrap) eboot_newline();
     eboot_draw_glyph(c, EBOOT_MARGIN + eboot_screen.column * EBOOT_GLYPH_W,
                      EBOOT_MARGIN + eboot_screen.line * EBOOT_GLYPH_H);
-    eboot_screen.column++;
+    if(eboot_screen.column + 1 < eboot_screen.cols) eboot_screen.column++;
+    else eboot_pending_wrap = eboot_wrap;
+}
+
+static bool eboot_cursor_visible;
+static u8 eboot_cursor_saved[EBOOT_GLYPH_W];
+
+static void eboot_cursor_hide(void)
+{
+    unsigned long x, y;
+    volatile u8 *dst;
+
+    if(!eboot_cursor_visible)
+        return;
+
+    x = EBOOT_MARGIN +
+        eboot_screen.column * EBOOT_GLYPH_W;
+
+    y = EBOOT_MARGIN +
+        eboot_screen.line * EBOOT_GLYPH_H +
+        EBOOT_GLYPH_H - 2;
+
+    dst = eboot_screen.fb +
+          y * eboot_screen.stride + x;
+
+    for(unsigned long i = 0; i < EBOOT_GLYPH_W; i++)
+        dst[i] = eboot_cursor_saved[i];
+
+    eboot_cursor_visible = false;
+}
+
+static void eboot_cursor_show(void)
+{
+    unsigned long x, y;
+    volatile u8 *dst;
+    const u8 *under;
+
+    if(!eboot_cursor_enabled || eboot_cursor_visible ||
+       eboot_screen.column >= eboot_screen.cols)
+        return;
+
+    x = EBOOT_MARGIN +
+        eboot_screen.column * EBOOT_GLYPH_W;
+
+    y = EBOOT_MARGIN +
+        eboot_screen.line * EBOOT_GLYPH_H +
+        EBOOT_GLYPH_H - 2;
+
+    dst = eboot_screen.fb +
+          y * eboot_screen.stride + x;
+
+    under = eboot_screen.background +
+            y * eboot_screen.width + x;
+
+    for(unsigned long i = 0; i < EBOOT_GLYPH_W; i++)
+    {
+        eboot_cursor_saved[i] = dst[i];
+        dst[i] = eboot_compose(true, under[i]);
+    }
+
+    eboot_cursor_visible = true;
 }
 
 static void eboot_write_bytes(const u8 *s, size_t n)
@@ -534,19 +935,290 @@ static void eboot_write_bytes(const u8 *s, size_t n)
 
     if(!eboot_screen.fb)
         return;
+
     raw_spin_lock_irqsave(&eboot_screen_lock, flags);
+
+    eboot_cursor_hide();
+
     while(n--)
         eboot_screen_putc(*s++);
+
+    eboot_cursor_show();
+
     raw_spin_unlock_irqrestore(&eboot_screen_lock, flags);
 }
+
+/* ioremap is available by initcall time, not during setup_arch(). */
+static int __init eboot_palette_init(void)
+{
+    bool used[256] = { false };
+    unsigned int count = 0;
+    unsigned long flags;
+    unsigned long gpu;
+
+    if(!eboot_screen.fb || !emex64_board.gpu_regs)
+        return 0;
+
+    used[0] = true;
+    used[EBOOT_TEXT_COLOR] = true;
+    for(unsigned long i = 0;
+        i < eboot_screen.width * eboot_screen.height; i++)
+        used[eboot_screen.background[i]] = true;
+
+    /* Never overwrite palette indices present in the inherited logo. */
+    for(int i = 254; i > 0 && count < ARRAY_SIZE(eboot_ansi_index); i--)
+    {
+        if(!used[i])
+            eboot_ansi_index[count++] = i;
+    }
+    if(count != ARRAY_SIZE(eboot_ansi_index))
+    {
+        pr_warn("eboot: not enough unused palette entries for ANSI colors\n");
+        return 0;
+    }
+
+    gpu = (unsigned long)ioremap(emex64_board.gpu_regs, EBOOT_GPU_REGS_SIZE);
+    if(!gpu)
+    {
+        pr_warn("eboot: could not map GPU palette\n");
+        return 0;
+    }
+
+    raw_spin_lock_irqsave(&eboot_screen_lock, flags);
+    for(unsigned int i = 0; i < ARRAY_SIZE(eboot_ansi_index); i++)
+    {
+        unsigned int index = eboot_ansi_index[i];
+
+        emex64_write(gpu + EBOOT_GPU_PALETTE + index * 8, eboot_ansi_rgb[i]);
+        eboot_color_pixel[index] = true;
+    }
+    eboot_colors_ready = true;
+    raw_spin_unlock_irqrestore(&eboot_screen_lock, flags);
+    iounmap((void __iomem *)gpu);
+    return 0;
+}
+subsys_initcall(eboot_palette_init);
 
 #ifdef CONFIG_TTY
 static struct tty_driver *eboot_tty_driver;
 static struct tty_port eboot_tty_port;
 
+#ifdef CONFIG_INPUT
+
+static bool eboot_caps;
+
+static const u8 eboot_keymap[KEY_MAX + 1] = {
+    [KEY_1] = '1', [KEY_2] = '2',
+    [KEY_3] = '3', [KEY_4] = '4',
+    [KEY_5] = '5', [KEY_6] = '6',
+    [KEY_7] = '7', [KEY_8] = '8',
+    [KEY_9] = '9', [KEY_0] = '0',
+
+    [KEY_Q] = 'q', [KEY_W] = 'w',
+    [KEY_E] = 'e', [KEY_R] = 'r',
+    [KEY_T] = 't', [KEY_Y] = 'y',
+    [KEY_U] = 'u', [KEY_I] = 'i',
+    [KEY_O] = 'o', [KEY_P] = 'p',
+
+    [KEY_A] = 'a', [KEY_S] = 's',
+    [KEY_D] = 'd', [KEY_F] = 'f',
+    [KEY_G] = 'g', [KEY_H] = 'h',
+    [KEY_J] = 'j', [KEY_K] = 'k',
+    [KEY_L] = 'l',
+
+    [KEY_Z] = 'z', [KEY_X] = 'x',
+    [KEY_C] = 'c', [KEY_V] = 'v',
+    [KEY_B] = 'b', [KEY_N] = 'n',
+    [KEY_M] = 'm',
+
+    [KEY_SPACE] = ' ',
+    [KEY_ENTER] = '\r',
+    [KEY_KPENTER] = '\r',
+    [KEY_BACKSPACE] = 127,
+    [KEY_TAB] = '\t',
+    [KEY_ESC] = 27,
+    [KEY_MINUS] = '-',
+    [KEY_EQUAL] = '=',
+    [KEY_LEFTBRACE] = '[',
+    [KEY_RIGHTBRACE] = ']',
+    [KEY_SEMICOLON] = ';',
+    [KEY_APOSTROPHE] = '\'',
+    [KEY_GRAVE] = '`',
+    [KEY_BACKSLASH] = '\\',
+    [KEY_COMMA] = ',',
+    [KEY_DOT] = '.',
+    [KEY_SLASH] = '/',
+};
+
+static const u8 eboot_shiftmap[KEY_MAX + 1] = {
+    [KEY_1] = '!', [KEY_2] = '@',
+    [KEY_3] = '#', [KEY_4] = '$',
+    [KEY_5] = '%', [KEY_6] = '^',
+    [KEY_7] = '&', [KEY_8] = '*',
+    [KEY_9] = '(', [KEY_0] = ')',
+    [KEY_MINUS] = '_',
+    [KEY_EQUAL] = '+',
+    [KEY_LEFTBRACE] = '{',
+    [KEY_RIGHTBRACE] = '}',
+    [KEY_SEMICOLON] = ':',
+    [KEY_APOSTROPHE] = '"',
+    [KEY_GRAVE] = '~',
+    [KEY_BACKSLASH] = '|',
+    [KEY_COMMA] = '<',
+    [KEY_DOT] = '>',
+    [KEY_SLASH] = '?',
+};
+
+static void eboot_input_event(struct input_handle *handle,
+                              unsigned int type,
+                              unsigned int code,
+                              int value)
+{
+    struct input_dev *dev = handle->dev;
+    bool shift, ctrl;
+    u8 c;
+
+    if(type != EV_KEY || !value || code > KEY_MAX)
+        return;
+
+    if(code == KEY_CAPSLOCK)
+    {
+        if(value == 1)
+            eboot_caps = !eboot_caps;
+        return;
+    }
+
+    shift = test_bit(KEY_LEFTSHIFT, dev->key) ||
+            test_bit(KEY_RIGHTSHIFT, dev->key);
+
+    ctrl = test_bit(KEY_LEFTCTRL, dev->key) ||
+           test_bit(KEY_RIGHTCTRL, dev->key);
+
+    /* Readline uses CSI arrows (or SS3 in application cursor mode). */
+    {
+        const char *seq = NULL;
+        bool app = READ_ONCE(eboot_app_cursor);
+
+        switch(code)
+        {
+            case KEY_UP: seq = app ? "\033OA" : "\033[A"; break;
+            case KEY_DOWN: seq = app ? "\033OB" : "\033[B"; break;
+            case KEY_RIGHT: seq = app ? "\033OC" : "\033[C"; break;
+            case KEY_LEFT: seq = app ? "\033OD" : "\033[D"; break;
+            case KEY_HOME: seq = "\033[H"; break;
+            case KEY_END: seq = "\033[F"; break;
+            case KEY_DELETE: seq = "\033[3~"; break;
+            case KEY_INSERT: seq = "\033[2~"; break;
+            case KEY_PAGEUP: seq = "\033[5~"; break;
+            case KEY_PAGEDOWN: seq = "\033[6~"; break;
+        }
+        if(seq)
+        {
+            tty_insert_flip_string(&eboot_tty_port, (const u8 *)seq, strlen(seq));
+            tty_flip_buffer_push(&eboot_tty_port);
+            return;
+        }
+    }
+    c = eboot_keymap[code];
+
+    if(!c)
+        return;
+
+    if(c >= 'a' && c <= 'z')
+    {
+        if(ctrl)
+            c &= 0x1f;
+        else if(shift ^ eboot_caps)
+            c -= 'a' - 'A';
+    }
+    else if(shift && eboot_shiftmap[code])
+    {
+        c = eboot_shiftmap[code];
+    }
+
+    if(tty_insert_flip_char(&eboot_tty_port, c, TTY_NORMAL))
+        tty_flip_buffer_push(&eboot_tty_port);
+}
+
+static int eboot_input_connect(
+    struct input_handler *handler,
+    struct input_dev *dev,
+    const struct input_device_id *id)
+{
+    struct input_handle *handle;
+    int err;
+
+    handle = kzalloc(sizeof(*handle), GFP_KERNEL);
+
+    if(!handle)
+        return -ENOMEM;
+
+    handle->dev = dev;
+    handle->handler = handler;
+    handle->name = "eboot-keyboard";
+
+    err = input_register_handle(handle);
+    if(err)
+        goto fail;
+
+    err = input_open_device(handle);
+    if(err)
+        goto unregister;
+
+    return 0;
+
+unregister:
+    input_unregister_handle(handle);
+fail:
+    kfree(handle);
+    return err;
+}
+
+static void eboot_input_disconnect(struct input_handle *handle)
+{
+    input_close_device(handle);
+    input_unregister_handle(handle);
+    kfree(handle);
+}
+
+static const struct input_device_id eboot_input_ids[] = {
+    {
+        .flags = INPUT_DEVICE_ID_MATCH_EVBIT |
+                 INPUT_DEVICE_ID_MATCH_KEYBIT,
+
+        .evbit = {
+            BIT_MASK(EV_KEY)
+        },
+
+        .keybit = {
+            [BIT_WORD(KEY_A)] = BIT_MASK(KEY_A),
+        },
+    },
+    { }
+};
+
+static struct input_handler eboot_input_handler = {
+    .name       = "eboot-keyboard",
+    .event      = eboot_input_event,
+    .connect    = eboot_input_connect,
+    .disconnect = eboot_input_disconnect,
+    .id_table   = eboot_input_ids,
+};
+
+#endif
+
 static int eboot_tty_install(struct tty_driver *driver, struct tty_struct *tty)
 {
-    return tty_port_install(&eboot_tty_port, driver, tty);
+    int ret = tty_port_install(&eboot_tty_port, driver, tty);
+
+    if(!ret)
+    {
+        tty->winsize.ws_row = eboot_screen.rows;
+        tty->winsize.ws_col = eboot_screen.cols;
+        tty->winsize.ws_xpixel = eboot_screen.width;
+        tty->winsize.ws_ypixel = eboot_screen.height;
+    }
+    return ret;
 }
 
 static int eboot_tty_open(struct tty_struct *tty, struct file *filp)
@@ -616,6 +1288,16 @@ static int __init eboot_tty_init(void)
         return err;
     }
     eboot_tty_driver = driver;
+
+#ifdef CONFIG_INPUT
+    err = input_register_handler(&eboot_input_handler);
+
+    if(err)
+        pr_err("eboot: keyboard handler failed: %d\n", err);
+    else
+        pr_info("eboot: keyboard input enabled\n");
+#endif
+
     return 0;
 }
 device_initcall(eboot_tty_init);
@@ -744,7 +1426,7 @@ void __init setup_arch(char **cmdline_p)
     if(recovery)
         eboot_console_ready = eboot_console_prepare();
     paging_init();
-    /* Leave eBEC's indexed framebuffer and palette untouched in recovery. */
+    /* Preserve eBEC's indexed mode and logo in recovery. */
     if(!recovery)
         emex64_fb_setup();
     else if(eboot_console_ready)

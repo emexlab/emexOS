@@ -212,11 +212,8 @@ ENTRY(_start)
 	mov r1, .Lvirt
 	b r1
 .Lvirt:
-	bz r6, .Leboot_normal_virt@pcrel
-	eboot_uart (EMEX64_MMIO_VA + 0x8000), 68
-.Leboot_probe_halt:
-	hlt
-	b .Leboot_probe_halt@pcrel
+    bz r6, .Leboot_normal_virt@pcrel
+    eboot_uart (EMEX64_MMIO_VA + 0x8000), 68
 .Leboot_normal_virt:
 	eboot_uart (EMEX64_MMIO_VA + 0x8000), 70
 	mov sp, init_thread_union + THREAD_SIZE - 8
