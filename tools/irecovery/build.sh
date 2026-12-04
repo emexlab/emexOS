@@ -51,6 +51,6 @@ fi
     libusb_LIBS="-L$OUT/lib -lusb_udc $USB_LIBS"
 
 make -j"$(getconf _NPROCESSORS_ONLN)"
-make install
+make install udevrulesdir="$OUT/lib/udev/rules.d"
 
 echo "== irecovery installed"
