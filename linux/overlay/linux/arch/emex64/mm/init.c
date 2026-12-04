@@ -198,7 +198,7 @@ static void ktrr_lock(void)
 		if(emex64_read(EMEX64_MC + MC_KTRR_BASE) != text || 
            emex64_read(EMEX64_MC + MC_KTRR_SIZE) != (text_end - text))
         {
-            panic("KTRR: hardware rejected bound fixup\n", &text, &text_end);
+            panic("KTRR: hardware rejected bound fixup\n");
             return;
         }
 	}
