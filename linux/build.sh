@@ -1496,3 +1496,21 @@ for p in usr/bin/passwd usr/bin/su usr/bin/chsh usr/bin/chfn usr/bin/newgrp \
          usr/bin/traceroute; do
     [ -f "$ROOT/$p" ] && chmod 4755 "$ROOT/$p"
 done
+
+# Create boot payloads
+ROOTFS="$HERE/build-gnu/rootfs"
+ln -sfn /usr/lib/systemd/systemd "$ROOTFS/init"
+
+(
+    cd "$ROOTFS"
+    find . -print | cpio -o -H newc
+) | gzip -9 > $HERE/../Build/ramdisk.cpio.gz
+
+IMG4=$HERE/../eBoot/Build/tools/img4
+ECID=$(cat $HERE/eBoot/Build/ecid)
+KEYS="$HOME/.emexlabs/img4"
+
+"$IMG4" --ecid "$ECID" sign "$KEYS" \
+    rdsk "emexOS Linux Ramdisk" \
+    $HERE/../Build/ramdisk.cpio.gz \
+    $HERE/../Build/ramdisk.img4
