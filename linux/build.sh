@@ -41,6 +41,144 @@ KERNEL_ARGS=${KERNEL_ARGS:-}
 SRC=${SRC:-$HERE/src}
 BUILD=${BUILD:-$HERE/build-gnu}
 
+# Recovery ramdisk creation
+build_ramdisk() {
+    echo "== building signed Linux recovery ramdisk payloads"
+
+    OUT="$HERE/../Build"
+    EBOOT="$HERE/../eBoot/Build"
+    IMG4="$EBOOT/tools/img4"
+    ECID=$(cat "$EBOOT/ecid")
+    KEYS="${IMG4_KEYS:-$HOME/.emexlabs/img4}"
+
+    mkdir -p "$OUT"
+
+    RAMDISK=$BUILD/ramdisk
+    RAMDISK_LIST=$HERE/packages/ramdisk.list
+
+    [ -s "$RAMDISK_LIST" ] || { echo "error: missing or empty $RAMDISK_LIST" >&2; exit 1; }
+    [ -d "$ROOT" ] || { echo "error: missing $ROOT; run a full build first" >&2; exit 1; }
+    [ -s "$MANIFESTS/owners" ] || { echo "error: missing package manifests; run a full build first" >&2; exit 1; }
+    [ -f "$BUILD/linux/vmlinux" ] || { echo "error: missing vmlinux; run a full build first" >&2; exit 1; }
+
+    rm -rf "$RAMDISK"
+    mkdir -p "$RAMDISK/usr/bin" "$RAMDISK/usr/sbin" "$RAMDISK/usr/lib"
+
+    awk -F '\t' '
+        NR == FNR {
+            if ($1 != "" && $1 !~ /^#/)
+                packages[$1] = 1
+            next
+        }
+        $2 in packages { print $1 }
+    ' "$RAMDISK_LIST" "$MANIFESTS/owners" > "$BUILD/ramdisk.files.raw"
+
+    # The installed rootfs omits documentation and merges usr/sbin into usr/bin.
+    while IFS= read -r p; do
+        case $p in usr/sbin/*) p=usr/bin/${p#usr/sbin/} ;; esac
+        if [ -e "$ROOT/$p" ] || [ -L "$ROOT/$p" ]; then
+            printf '%s\n' "$p"
+        fi
+    done < "$BUILD/ramdisk.files.raw" > "$BUILD/ramdisk.files"
+    LC_ALL=C sort -u "$BUILD/ramdisk.files" -o "$BUILD/ramdisk.files"
+    rm -f "$BUILD/ramdisk.files.raw"
+    [ -s "$BUILD/ramdisk.files" ] || { echo "error: no ramdisk files selected" >&2; exit 1; }
+
+    (cd "$ROOT" && tar cf "$BUILD/ramdisk.tar" -T "$BUILD/ramdisk.files")
+    (cd "$RAMDISK" && tar xf "$BUILD/ramdisk.tar")
+    rm -f "$BUILD/ramdisk.tar"
+    [ -x "$RAMDISK/usr/bin/bash" ] || { echo "error: Bash missing from ramdisk" >&2; exit 1; }
+
+    for d in bin sbin lib; do
+        ln -sfn "usr/$d" "$RAMDISK/$d"
+    done
+
+    mkdir -p "$RAMDISK"/dev "$RAMDISK"/proc \
+        "$RAMDISK"/sys "$RAMDISK"/run \
+        "$RAMDISK"/tmp "$RAMDISK"/etc \
+        "$RAMDISK"/root "$RAMDISK"/mnt
+
+    ln -sfn bash "$RAMDISK/usr/bin/sh"
+
+    # Minimal recovery database
+    cat > "$RAMDISK/etc/passwd" <<'EOF'
+root:x:0:0:root:/root:/bin/bash
+EOF
+
+    cat > "$RAMDISK/etc/group" <<'EOF'
+root:x:0:
+EOF
+
+    cat > "$RAMDISK/etc/shadow" <<'EOF'
+root:!:0:0:99999:7:::
+EOF
+
+    cat > "$RAMDISK/etc/nsswitch.conf" <<'EOF'
+passwd: files
+group: files
+shadow: files
+hosts: files dns
+EOF
+
+    chmod 644 "$RAMDISK/etc/passwd"
+    chmod 644 "$RAMDISK/etc/group"
+    chmod 600 "$RAMDISK/etc/shadow"
+
+    cat > "$RAMDISK/init" <<'EOF'
+#!/bin/bash
+
+export PATH=/usr/bin:/usr/sbin:/bin:/sbin
+export HOME=/root
+export TERM=linux
+
+mount -t devtmpfs devtmpfs /dev
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t tmpfs tmpfs /run
+
+cd /root
+
+export TERM=vt100
+export PS1='\[\e[1;36m\]shira\[\e[0m\]:\[\e[1;34m\]\w\[\e[0m\]# '
+
+while true; do
+    setsid -c -w /bin/bash -i < /dev/ttyEboot0 >/dev/ttyEboot0 2>&1
+    sleep 1
+done
+EOF
+
+    chmod 755 "$RAMDISK/init"
+    chmod 1777 "$RAMDISK/tmp"
+
+    cp -a "$ROOT/usr/lib/"*.so* "$RAMDISK/usr/lib/"
+
+    (cd "$RAMDISK" && find . -print > "$BUILD/ramdisk.cpio.files" &&
+        cpio -o -H newc < "$BUILD/ramdisk.cpio.files" > "$BUILD/ramdisk.cpio")
+    lz4 -l -1 -c "$BUILD/ramdisk.cpio" > "$OUT/ramdisk.cpio.lz4"
+    rm -f "$BUILD/ramdisk.cpio" "$BUILD/ramdisk.cpio.files"
+
+    "$IMG4" --ecid "$ECID" sign "$KEYS" \
+        rdsk "emexOS Linux Ramdisk" \
+        "$OUT/ramdisk.cpio.lz4" \
+        "$OUT/ramdisk.img4"
+
+    "$EMEX64_LLVM/llvm-strip" --strip-debug \
+        -o "$OUT/linux.elf" \
+        "$BUILD/linux/vmlinux"
+
+    "$IMG4" --ecid "$ECID" sign "$KEYS" \
+        krnl "emexOS Linux Kernel" \
+        "$OUT/linux.elf" \
+        "$OUT/linux.img4"
+}
+
+if [ "${1:-}" = "--ramdisk-only" ]; then
+    ROOT=$BUILD/rootfs
+    MANIFESTS=$BUILD/manifests
+    build_ramdisk
+    exit 0
+fi
+
 # dependency checks (the boring part...)
 if [ "$(uname -s)" = Darwin ]; then
     BREW=$(brew --prefix 2>/dev/null || echo /opt/homebrew)
@@ -1498,31 +1636,4 @@ for p in usr/bin/passwd usr/bin/su usr/bin/chsh usr/bin/chfn usr/bin/newgrp \
 done
 
 # Create boot payloads
-echo "== building signed Linux recovery ramdisk payloads"
-
-OUT="$HERE/../Build"
-EBOOT="$HERE/../eBoot/Build"
-IMG4="$EBOOT/tools/img4"
-ECID=$(cat "$EBOOT/ecid")
-KEYS="${IMG4_KEYS:-$HOME/.emexlabs/img4}"
-
-mkdir -p "$OUT"
-
-ln -sfn /usr/lib/systemd/systemd "$ROOT/init"
-
-(cd "$ROOT"; find . -print | cpio -o -H newc) |
-    lz4 -l -1 -c > "$OUT/ramdisk.cpio.lz4"
-
-"$IMG4" --ecid "$ECID" sign "$KEYS" \
-    rdsk "emexOS Linux Ramdisk" \
-    "$OUT/ramdisk.cpio.lz4" \
-    "$OUT/ramdisk.img4"
-
-"$EMEX64_LLVM/llvm-strip" --strip-debug \
-    -o "$OUT/linux.elf" \
-    "$BUILD/linux/vmlinux"
-
-"$IMG4" --ecid "$ECID" sign "$KEYS" \
-    krnl "emexOS Linux Kernel" \
-    "$OUT/linux.elf" \
-    "$OUT/linux.img4"
+build_ramdisk
