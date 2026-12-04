@@ -27,4 +27,6 @@
 
 void exception_handler_bootstrap(void);
 
+void panic(const char *why);
+
 #endif /* SNU_EXCEPTION_H */

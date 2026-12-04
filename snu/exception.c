@@ -26,7 +26,7 @@
 #include <eboot_api.h>
 #include <arch/emex64/csr.h>
 
-static const char *exception_str;
+static const char *exception_str = NULL;
 static const char *exception_names[] = {
     "unknown",
     "bad access",
@@ -37,6 +37,7 @@ static const char *exception_names[] = {
     "ktrr violation",
     "svc",
     "pointer authentication",
+    "breakpoint"
 };
 
 static const char *exception_str_for_code(uint64_t code)
@@ -103,4 +104,11 @@ void exception_handler(struct icm_frame *frame)
 void exception_handler_bootstrap(void)
 {
     icm_register_handler(EMEX64_IC_IRQ_EXCEPTION, exception_handler);
+}
+
+void panic(const char *why)
+{
+    exception_str = why;
+    __asm__ __volatile__("brk 0" ::: "memory");
+    __builtin_unreachable();
 }
