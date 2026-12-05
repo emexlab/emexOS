@@ -77,7 +77,7 @@ retry -c "ramdisk"
 # booting into linux
 log "booting into linux ramdisk"
 retry -f $HERE/Build/linux.img4
-retry -c "boot-args -v ro"
+retry -c "boot-args -v ro quiet loglevel=0"
 retry -c "bootx"
 
 log "ramdisk shall boot, have fun"

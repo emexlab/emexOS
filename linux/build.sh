@@ -134,19 +134,28 @@ export TERM=linux
 mount -t devtmpfs devtmpfs /dev
 mount -t proc proc /proc
 mount -t sysfs sysfs /sys
-mount -t tmpfs tmpfs /run
+
+# do not allow any execution from payloads
+# the attacker may has supplied
+mount -t tmpfs -o rw,nosuid,nodev,noexec,mode=1777 tmpfs /tmp
+mount -t tmpfs -o rw,nosuid,nodev,noexec,mode=0755 tmpfs /run
 
 cd /root
 
+export SHELL=zsh
 export TERM=vt100
 export PS1='%B%F{cyan}shira%f%b:%B%F{blue}%~%f%b# '
 
-# We need SSV
+# we need SSV
 mount -o remount,ro / || {
     echo "FATAL: Failed to lock root filesystem"
     exit 1
 }
 
+# for now this, later it will be recoveryd which will get
+# commands on how to perform the restore
+# it will use /tmp to download the payloads to and
+# /tmp will be none executable.
 while true; do
     setsid -c -w /bin/zsh -i < /dev/ttyEboot0 >/dev/ttyEboot0 2>&1
     sleep 1
