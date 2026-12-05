@@ -1,0 +1,4 @@
+policy_name=Shira_Recovery policy_version=1.0.0
+DEFAULT action=DENY
+
+op=EXECUTE boot_verified=TRUE action=ALLOW
