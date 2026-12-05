@@ -80,19 +80,19 @@ quiet: $(NVRAM_TOOL)
 
 run: all $(NVRAM_TOOL)
 	$(NVRAM_TOOL) -f "$(NVRAM)" boot-args=
-	$(EMEX64VM) -f $(FIRMWARE) --ecid $$(cat $(ECID)) --nvme $(DISK) --display on --display:resolution 800 600 -m:gb 2
+	$(EMEX64VM) --bootrom $(FIRMWARE) --ecid $$(cat $(ECID)) --nvme $(DISK) --display on --display:resolution 800 600 -m:gb 2
 
 run-verbose: all $(NVRAM_TOOL)
 	$(NVRAM_TOOL) -f "$(NVRAM)" boot-args=-v
-	$(EMEX64VM) -f $(FIRMWARE) --ecid $$(cat $(ECID)) --nvme $(DISK) --display on --display:resolution 800 600 -m:gb 2
+	$(EMEX64VM) --bootrom $(FIRMWARE) --ecid $$(cat $(ECID)) --nvme $(DISK) --display on --display:resolution 800 600 -m:gb 2
 
 run-dfu: all $(NVRAM_TOOL)
 	$(NVRAM_TOOL) -f "$(NVRAM)" boot-args=
-	$(EMEX64VM) -f $(FIRMWARE) --ecid $$(cat $(ECID)) --display on --display:resolution 800 600 -m:gb 2
+	$(EMEX64VM) --bootrom $(FIRMWARE) --ecid $$(cat $(ECID)) --display on --display:resolution 800 600 -m:gb 2
 
 run-dfu-verbose: all $(NVRAM_TOOL)
 	$(NVRAM_TOOL) -f "$(NVRAM)" boot-args=-v
-	$(EMEX64VM) -f $(FIRMWARE) --ecid $$(cat $(ECID)) --display on --display:resolution 800 600 -m:gb 2
+	$(EMEX64VM) --bootrom $(FIRMWARE) --ecid $$(cat $(ECID)) --display on --display:resolution 800 600 -m:gb 2
 
 Build/linux.img4:
 	linux/build.sh

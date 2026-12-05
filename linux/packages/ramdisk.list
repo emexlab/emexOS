@@ -13,9 +13,12 @@ openssl
 iproute2
 inetutils
 bash
+zsh
 glibc
 libgcc
 ncurses
 util-linux
 coreutils
 nano
+procps
+htop
