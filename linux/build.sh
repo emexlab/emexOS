@@ -199,7 +199,7 @@ EOF
         "$BUILD/linux/vmlinux"
 
     "$IMG4" --ecid "$ECID" sign "$KEYS" \
-        krnl "emexOS Linux Kernel" \
+        rkrn "Shira Linux $LINUX_VERSION$LINUX_LOCALVERSION-lts Recovery Kernelcache" \
         "$OUT/linux.elf" \
         "$OUT/linux.img4"
 }
