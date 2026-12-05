@@ -127,31 +127,48 @@ EOF
     cat > "$RAMDISK/init" <<'EOF'
 #!/bin/bash
 
-export PATH=/usr/bin:/usr/sbin:/bin:/sbin
-export HOME=/root
-export TERM=linux
-
-mount -t devtmpfs devtmpfs /dev
+# we need proc first before checking for verbose lol
 mount -t proc proc /proc
-mount -t sysfs sysfs /sys
 
-# do not allow any execution from payloads
-# the attacker may has supplied
-mount -t tmpfs -o rw,nosuid,nodev,noexec,mode=1777 tmpfs /tmp
-mount -t tmpfs -o rw,nosuid,nodev,noexec,mode=0755 tmpfs /run
+# is it verbose?
+VERBOSE=0
+case " $(cat /proc/cmdline) " in
+    *" -v "*) VERBOSE=1 ;;
+esac
 
+log()
+{
+    if [ "$VERBOSE" -eq 1 ]; then
+        printf 'restore: %s\n' "$*"
+    fi
+}
+
+# we run as root
 cd /root
 
-export SHELL=zsh
+log "preparing POSIX environment"
+export PATH=/usr/bin:/usr/sbin:/bin:/sbin
+export HOME=/root
 export TERM=vt100
+export SHELL=zsh
 export PS1='%B%F{cyan}shira%f%b:%B%F{blue}%~%f%b# '
 
+log "remounting root as read-only"
 # we need SSV
 mount -o remount,ro / || {
     echo "FATAL: Failed to lock root filesystem"
     exit 1
 }
 
+log "creating mounts"
+mount -t devtmpfs devtmpfs /dev
+mount -t sysfs sysfs /sys
+# do not allow any execution from payloads
+# the attacker may has supplied
+mount -t tmpfs -o rw,nosuid,nodev,noexec,mode=1777 tmpfs /tmp
+mount -t tmpfs -o rw,nosuid,nodev,noexec,mode=0755 tmpfs /run
+
+log "dropping into root shell for now"
 # for now this, later it will be recoveryd which will get
 # commands on how to perform the restore
 # it will use /tmp to download the payloads to and
