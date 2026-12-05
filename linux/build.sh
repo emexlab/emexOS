@@ -184,30 +184,43 @@ EOF
 
     cp -a "$ROOT/usr/lib/"*.so* "$RAMDISK/usr/lib/"
 
-    (cd "$RAMDISK" && find . -print > "$BUILD/ramdisk.cpio.files" &&
-        cpio -o -H newc < "$BUILD/ramdisk.cpio.files" > "$BUILD/ramdisk.cpio")
-    lz4 -l -1 -c "$BUILD/ramdisk.cpio" > "$OUT/ramdisk.cpio.lz4"
-    rm -f "$BUILD/ramdisk.cpio" "$BUILD/ramdisk.cpio.files"
-
     PLD_OUT=$HERE/Build
 
-    mkdir "$PLD_OUT"
+    mkdir -p "$PLD_OUT/bin" \
+             "$PLD_OUT/im4p" \
+             "$PLD_OUT/im4m" \
+             "$PLD_OUT/img4"
 
-    
+    (cd "$RAMDISK" && find . -print > "$BUILD/ramdisk.cpio.files" && cpio -o -H newc < "$BUILD/ramdisk.cpio.files" > "$BUILD/ramdisk.cpio")
+    lz4 -l -1 -c "$BUILD/ramdisk.cpio" > "$PLD_OUT/bin/ramdisk.cpio.lz4"
+    rm -f "$BUILD/ramdisk.cpio" "$BUILD/ramdisk.cpio.files"
+    "$EMEX64_LLVM/llvm-strip" --strip-debug -o "$PLD_OUT/bin/linux.elf" "$BUILD/linux/vmlinux"
 
-    "$IMG4" --ecid "$ECID" sign "$KEYS" \
-        rdsk "emexOS Linux Ramdisk" \
-        "$OUT/ramdisk.cpio.lz4" \
-        "$OUT/ramdisk.img4"
+    # pack Linux payloads
+    "$IMG4" pack rdsk "emexOS Linux Ramdisk" "$PLD_OUT/bin/ramdisk.cpio.lz4" "$PLD_OUT/im4p/ramdisk.im4p"
+    "$IMG4" pack rkrn "Shira Linux $LINUX_VERSION$LINUX_LOCALVERSION-lts Recovery Kernelcache" "$PLD_OUT/bin/linux.elf" "$PLD_OUT/im4p/linux.im4p"
 
-    "$EMEX64_LLVM/llvm-strip" --strip-debug \
-        -o "$OUT/linux.elf" \
-        "$BUILD/linux/vmlinux"
+    # import firmware payloads
+    for name in ebss ebec emexlogo; do
+        cp "$EBOOT/im4p/$name.im4p" \
+           "$PLD_OUT/im4p/$name.im4p"
+    done
 
-    "$IMG4" --ecid "$ECID" sign "$KEYS" \
-        rkrn "Shira Linux $LINUX_VERSION$LINUX_LOCALVERSION-lts Recovery Kernelcache" \
-        "$OUT/linux.elf" \
-        "$OUT/linux.img4"
+    # generate a unique restore manifest
+    "$IMG4" --ecid "$ECID" manifest "$KEYS" \
+        "$PLD_OUT/im4m/restore.im4m" \
+        "$PLD_OUT/im4p/ebss.im4p" \
+        "$PLD_OUT/im4p/ebec.im4p" \
+        "$PLD_OUT/im4p/emexlogo.im4p" \
+        "$PLD_OUT/im4p/ramdisk.im4p" \
+        "$PLD_OUT/im4p/linux.im4p"
+
+    for name in ebss ebec emexlogo ramdisk linux; do
+        "$IMG4" --ecid "$ECID" stitch "$KEYS" \
+            "$PLD_OUT/im4p/$name.im4p" \
+            "$PLD_OUT/im4m/restore.im4m" \
+            "$PLD_OUT/img4/$name.img4"
+    done
 }
 
 if [ "${1:-}" = "--ramdisk-only" ]; then

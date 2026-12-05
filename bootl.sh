@@ -64,19 +64,19 @@ retry -q
 
 # booting into recovery environment
 log "booting into recovery environment"
-retry -f $HERE/eBoot/Build/img4/eBSS.img4
-retry -f $HERE/eBoot/Build/img4/eBEC.img4
+retry -f $HERE/linux/Build/img4/eBSS.img4
+retry -f $HERE/linux/Build/img4/eBEC.img4
 
 # preparing for boot
 log "preparing for booting linux"
-retry -f $HERE/eBoot/Build/img4/emexlogo.img4
+retry -f $HERE/linux/Build/img4/emexlogo.img4
 retry -c "setpicture 0"
-retry -f $HERE/Build/ramdisk.img4
+retry -f $HERE/linux/Build/img4/ramdisk.img4
 retry -c "ramdisk"
 
 # booting into linux
 log "booting into linux ramdisk"
-retry -f $HERE/Build/linux.img4
+retry -f $HERE/linux/Build/img4/linux.img4
 retry -c "boot-args ro quiet loglevel=0"
 retry -c "bootx"
 
