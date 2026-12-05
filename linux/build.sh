@@ -41,6 +41,142 @@ KERNEL_ARGS=${KERNEL_ARGS:-}
 SRC=${SRC:-$HERE/src}
 BUILD=${BUILD:-$HERE/build-gnu}
 
+package_recovery() {
+    PLD_OUT="$HERE/Build"
+    EBOOT="$HERE/../eBoot/Build"
+    IMG4="$EBOOT/tools/img4"
+    ECID=$(cat "$EBOOT/ecid")
+    KEYS="${IMG4_KEYS:-$HOME/.emexlabs/img4}"
+    [ -s "$PLD_OUT/im4p/ramdisk.im4p" ] || {
+        echo "error: missing ramdisk IM4P; run --ramdisk-only first" >&2
+        exit 1
+    }
+    mkdir -p "$PLD_OUT/bin" "$PLD_OUT/im4p" "$PLD_OUT/im4m" "$PLD_OUT/img4"
+    "$EMEX64_LLVM/llvm-strip" --strip-debug -o "$PLD_OUT/bin/linux.elf" "$BUILD/linux/vmlinux"
+
+    # pack Linux payloads
+    "$IMG4" pack rkrn "Shira Linux $LINUX_VERSION$LINUX_LOCALVERSION-lts Recovery Kernelcache" "$PLD_OUT/bin/linux.elf" "$PLD_OUT/im4p/linux.im4p"
+
+    # import firmware payloads
+    for name in ebss ebec emexlogo; do
+        cp "$EBOOT/im4p/$name.im4p" \
+           "$PLD_OUT/im4p/$name.im4p"
+    done
+
+    # generate a unique restore manifest
+    "$IMG4" --ecid "$ECID" manifest "$KEYS" \
+        "$PLD_OUT/im4m/restore.im4m" \
+        "$PLD_OUT/im4p/ebss.im4p" \
+        "$PLD_OUT/im4p/ebec.im4p" \
+        "$PLD_OUT/im4p/emexlogo.im4p" \
+        "$PLD_OUT/im4p/ramdisk.im4p" \
+        "$PLD_OUT/im4p/linux.im4p"
+
+    for name in ebss ebec emexlogo ramdisk linux; do
+        "$IMG4" --ecid "$ECID" stitch "$KEYS" \
+            "$PLD_OUT/im4p/$name.im4p" \
+            "$PLD_OUT/im4m/restore.im4m" \
+            "$PLD_OUT/img4/$name.img4"
+    done
+}
+
+apply() {
+    dir=$1 patch=$2
+    [ -f "$patch" ] || return 0
+    sum=$(cksum < "$patch" | cut -d' ' -f1)
+    if [ "$(cat "$dir/.emex64-applied" 2>/dev/null)" != "$sum" ]; then
+        echo "== applying $(basename "$patch")"
+        if [ -f "$dir/.emex64-applied" ]; then
+            (cd "$dir" && git checkout -- .)
+        fi
+        (cd "$dir" && git apply --whitespace=nowarn "$patch")
+        echo "$sum" > "$dir/.emex64-applied"
+    fi
+}
+
+kmake() {
+    HOSTCFLAGS="$KHOSTCFLAGS" $MAKE -C "$SRC/linux" O="$BUILD/linux" ARCH=emex64 LLVM="$EMEX64_LLVM/" CLANG_TARGET_FLAGS_emex64=emex64-linux-gnu HOSTCC="$HOSTCC" EXTRAVERSION="${LINUX_LOCALVERSION:-}" LOCALVERSION= "$@"
+}
+
+configure_recovery_kernel() {
+    VTKEYMAP=$SRC/linux/drivers/tty/vt/defkeymap.c_shipped
+    if [ "$KEYMAP" = de ]; then
+        cmp -s "$HERE/keymaps/defkeymap-de.c" "$VTKEYMAP" ||
+            cp "$HERE/keymaps/defkeymap-de.c" "$VTKEYMAP"
+    else
+        (cd "$SRC/linux" && git checkout -- drivers/tty/vt/defkeymap.c_shipped)
+    fi
+    "$SRC/linux/scripts/config" --file "$BUILD/linux/.config" \
+        --enable BLK_DEV_INITRD \
+        --enable RD_GZIP \
+        --set-str INITRAMFS_SOURCE "" \
+        --set-str CMDLINE "root=PARTLABEL=emex64-root rootfstype=ext4 rootwait rw${KERNEL_ARGS:+ $KERNEL_ARGS}"
+    kmake olddefconfig >/dev/null
+    for option in BLK_DEV_INITRD RD_GZIP; do
+        grep -qx "CONFIG_${option}=y" "$BUILD/linux/.config" || {
+            echo "Linux configuration did not enable CONFIG_${option}" >&2
+            exit 1
+        }
+    done
+}
+
+gnu_make4() {
+    command -v "$1" >/dev/null 2>&1 && "$1" --version 2>/dev/null | head -1 | grep -Eq 'GNU Make ([4-9]|[1-9][0-9])\.'
+}
+
+if [ "${1:-}" = "--only-kernel" ]; then
+    [ -f "$SRC/linux/Makefile" ] && [ -f "$BUILD/linux/.config" ] || {
+        echo "error: run a full Linux build first" >&2
+        exit 1
+    }
+    [ -s "$HERE/Build/im4p/ramdisk.im4p" ] || {
+        echo "error: run --ramdisk-only first" >&2
+        exit 1
+    }
+    if [ "$(uname -s)" = Darwin ]; then
+        BREW=$(brew --prefix 2>/dev/null || echo /opt/homebrew)
+        for p in make gnu-sed findutils coreutils grep gawk bison flex ncurses; do
+            d=$BREW/opt/$p/libexec/gnubin
+            case $p in
+                ncurses|bison|flex) d=$BREW/opt/$p/bin ;;
+                gawk) d=$BREW/opt/$p/bin ;;
+            esac
+            [ ! -d "$d" ] || PATH=$d:$PATH
+        done
+    fi
+    PATH=$BUILD/host-bin:$PATH
+    export PATH
+    if [ -z "${MAKE:-}" ] || ! gnu_make4 "$MAKE"; then
+        MAKE=
+        for m in gmake make; do
+            if gnu_make4 $m; then MAKE=$m; break; fi
+        done
+    fi
+    [ -n "$MAKE" ] || { echo "build.sh needs GNU Make 4.0 or newer (on macOS: brew install make)" >&2; exit 1; }
+
+    apply "$SRC/linux" "$HERE/patches/linux.patch"
+    cp -R "$HERE/overlay/linux/." "$SRC/linux/"
+
+    KHOSTCFLAGS=
+    if [ "$(uname -s)" != Linux ]; then
+        HOSTINC=$BUILD/host-include
+        mkdir -p "$HOSTINC"
+        cp "$SRC/glibc/elf/elf.h" "$HOST_DIR/byteswap.h" "$HOST_DIR/host-compat.h" "$HOSTINC/"
+        KHOSTCFLAGS="-I$HOSTINC -include $HOSTINC/host-compat.h"
+    fi
+
+    DEFCONFIG=$HERE/overlay/linux/arch/emex64/configs/emex64_defconfig
+    cmp -s "$DEFCONFIG" "$BUILD/linux/.defconfig.emex64" || {
+        kmake emex64_defconfig
+        cp "$DEFCONFIG" "$BUILD/linux/.defconfig.emex64"
+    }
+    configure_recovery_kernel
+    echo "== rebuilding Linux $LINUX_VERSION kernel only"
+    kmake -j "$JOBS" vmlinux
+    package_recovery
+    exit 0
+fi
+
 # Recovery ramdisk creation
 build_ramdisk() {
     echo "== building signed Linux recovery ramdisk payloads"
@@ -194,33 +330,8 @@ EOF
     (cd "$RAMDISK" && find . -print > "$BUILD/ramdisk.cpio.files" && cpio -o -H newc < "$BUILD/ramdisk.cpio.files" > "$BUILD/ramdisk.cpio")
     lz4 -l -1 -c "$BUILD/ramdisk.cpio" > "$PLD_OUT/bin/ramdisk.cpio.lz4"
     rm -f "$BUILD/ramdisk.cpio" "$BUILD/ramdisk.cpio.files"
-    "$EMEX64_LLVM/llvm-strip" --strip-debug -o "$PLD_OUT/bin/linux.elf" "$BUILD/linux/vmlinux"
-
-    # pack Linux payloads
     "$IMG4" pack rdsk "emexOS Linux Ramdisk" "$PLD_OUT/bin/ramdisk.cpio.lz4" "$PLD_OUT/im4p/ramdisk.im4p"
-    "$IMG4" pack rkrn "Shira Linux $LINUX_VERSION$LINUX_LOCALVERSION-lts Recovery Kernelcache" "$PLD_OUT/bin/linux.elf" "$PLD_OUT/im4p/linux.im4p"
-
-    # import firmware payloads
-    for name in ebss ebec emexlogo; do
-        cp "$EBOOT/im4p/$name.im4p" \
-           "$PLD_OUT/im4p/$name.im4p"
-    done
-
-    # generate a unique restore manifest
-    "$IMG4" --ecid "$ECID" manifest "$KEYS" \
-        "$PLD_OUT/im4m/restore.im4m" \
-        "$PLD_OUT/im4p/ebss.im4p" \
-        "$PLD_OUT/im4p/ebec.im4p" \
-        "$PLD_OUT/im4p/emexlogo.im4p" \
-        "$PLD_OUT/im4p/ramdisk.im4p" \
-        "$PLD_OUT/im4p/linux.im4p"
-
-    for name in ebss ebec emexlogo ramdisk linux; do
-        "$IMG4" --ecid "$ECID" stitch "$KEYS" \
-            "$PLD_OUT/im4p/$name.im4p" \
-            "$PLD_OUT/im4m/restore.im4m" \
-            "$PLD_OUT/img4/$name.img4"
-    done
+    package_recovery
 }
 
 if [ "${1:-}" = "--ramdisk-only" ]; then
@@ -280,9 +391,6 @@ for p in "${PYTHON3:-}" $(which -a python3 2>/dev/null) /usr/bin/python3 \
 done
 [ -n "$PYTHON" ] || { echo "build.sh needs a python3 with jinja2 (pip3 install jinja2) for systemd." >&2; exit 1; }
 
-gnu_make4() {
-    command -v "$1" >/dev/null 2>&1 && "$1" --version 2>/dev/null | head -1 | grep -Eq 'GNU Make ([4-9]|[1-9][0-9])\.'
-}
 
 if [ -z "${MAKE:-}" ] || ! gnu_make4 "$MAKE"; then
     MAKE=
@@ -606,19 +714,6 @@ tarball "$SRC/zsh" \
     "http://archive.ubuntu.com/ubuntu/pool/main/z/zsh/zsh_$ZSH_VERSION.orig.tar.xz"
 
 # patching stage
-apply() {
-    dir=$1 patch=$2
-    [ -f "$patch" ] || return 0
-    sum=$(cksum < "$patch" | cut -d' ' -f1)
-    if [ "$(cat "$dir/.emex64-applied" 2>/dev/null)" != "$sum" ]; then
-        echo "== applying $(basename "$patch")"
-        if [ -f "$dir/.emex64-applied" ]; then
-            (cd "$dir" && git checkout -- .)
-        fi
-        (cd "$dir" && git apply --whitespace=nowarn "$patch")
-        echo "$sum" > "$dir/.emex64-applied"
-    fi
-}
 
 apply "$SRC/linux" "$HERE/patches/linux.patch"
 apply "$SRC/glibc" "$HERE/patches/glibc.patch"
@@ -681,9 +776,6 @@ if [ "$(uname -s)" != Linux ]; then
     KHOSTCFLAGS="-I$HOSTINC -include $HOSTINC/host-compat.h"
 fi
 
-kmake() {
-    HOSTCFLAGS="$KHOSTCFLAGS" $MAKE -C "$SRC/linux" O="$BUILD/linux" ARCH=emex64 LLVM="$EMEX64_LLVM/" CLANG_TARGET_FLAGS_emex64=emex64-linux-gnu HOSTCC="$HOSTCC" EXTRAVERSION="${LINUX_LOCALVERSION:-}" LOCALVERSION= "$@"
-}
 
 echo "== Linux $LINUX_VERSION headers"
 mkdir -p "$BUILD/linux"
@@ -1329,25 +1421,7 @@ for name in $(recipe_order); do
 done
 
 echo "== Linux $LINUX_VERSION"
-VTKEYMAP=$SRC/linux/drivers/tty/vt/defkeymap.c_shipped
-if [ "$KEYMAP" = de ]; then
-    cmp -s "$HERE/keymaps/defkeymap-de.c" "$VTKEYMAP" ||
-        cp "$HERE/keymaps/defkeymap-de.c" "$VTKEYMAP"
-else
-    (cd "$SRC/linux" && git checkout -- drivers/tty/vt/defkeymap.c_shipped)
-fi
-"$SRC/linux/scripts/config" --file "$BUILD/linux/.config" \
-    --enable BLK_DEV_INITRD \
-    --enable RD_GZIP \
-    --set-str INITRAMFS_SOURCE "" \
-    --set-str CMDLINE "root=PARTLABEL=emex64-root rootfstype=ext4 rootwait rw${KERNEL_ARGS:+ $KERNEL_ARGS}"
-kmake olddefconfig >/dev/null
-for option in BLK_DEV_INITRD RD_GZIP; do
-    grep -qx "CONFIG_${option}=y" "$BUILD/linux/.config" || {
-        echo "Linux configuration did not enable CONFIG_${option}" >&2
-        exit 1
-    }
-done
+configure_recovery_kernel
 kmake -j "$JOBS" vmlinux modules >/dev/null
 kmake Image >/dev/null
 KERNEL_RELEASE=$(cat "$BUILD/linux/include/config/kernel.release")

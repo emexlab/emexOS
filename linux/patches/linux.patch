@@ -69,3 +69,35 @@ diff --git a/init/main.c b/init/main.c
  		ramdisk_execute_command = NULL;
  		prepare_namespace();
  	}
+diff --git a/drivers/nvme/host/core.c b/drivers/nvme/host/core.c
+--- a/drivers/nvme/host/core.c
++++ b/drivers/nvme/host/core.c
+@@ -4185,6 +4185,9 @@
+ 		sprintf(disk->disk_name, "nvme%dc%dn%d", ctrl->subsys->instance,
+ 			ctrl->instance, ns->head->instance);
+ 		disk->flags |= GENHD_FL_HIDDEN;
++	} else if (!strcmp(ctrl->ops->name, "emex64") &&
++		   ns->head->ns_id == 1) {
++		strscpy(disk->disk_name, "nand", sizeof(disk->disk_name));
+ 	} else if (multipath) {
+ 		sprintf(disk->disk_name, "nvme%dn%d", ctrl->subsys->instance,
+ 			ns->head->instance);
+diff --git a/block/partitions/core.c b/block/partitions/core.c
+--- a/block/partitions/core.c
++++ b/block/partitions/core.c
+@@ -133,4 +133,5 @@ static struct parsed_partitions *check_partition(struct gendisk *hd)
+ 	snprintf(state->name, BDEVNAME_SIZE, "%s", hd->disk_name);
+ 	snprintf(state->pp_buf, PAGE_SIZE, " %s:", state->name);
+-	if (isdigit(state->name[strlen(state->name)-1]))
++	if (isdigit(state->name[strlen(state->name)-1]) ||
++	    !strcmp(state->name, "nand"))
+ 		sprintf(state->name, "p");
+@@ -333,6 +334,7 @@ static struct block_device *add_partition(struct gendisk *disk, int partno,
+ 	pdev = &bdev->bd_device;
+ 	dname = dev_name(ddev);
+-	if (isdigit(dname[strlen(dname) - 1]))
++	if (isdigit(dname[strlen(dname) - 1]) ||
++	    !strcmp(dname, "nand"))
+ 		dev_set_name(pdev, "%sp%d", dname, partno);
+ 	else
+ 		dev_set_name(pdev, "%s%d", dname, partno);
