@@ -49,12 +49,17 @@ log()
     printf '\033[1;94m=> %s\033[0m\n' "$*"
 }
 
+if [ ! -f $HERE/linux/Build/user.img ]; then
+    dd if=/dev/zero of=$HERE/linux/Build/user.img bs=1048576 count=4086
+fi
+
 log "starting a emex64vm in DFU mode"
 "$VM" \
     -f "$FIRMWARE" \
     --ecid "$ECID" \
     --display on \
     --display:resolution 800 600 \
+    --nvme $HERE/linux/Build/user.img \
     -m:gb 2 \
     >/dev/null 2>&1 &
 VM_PID=$!
