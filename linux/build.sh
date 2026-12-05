@@ -102,7 +102,7 @@ build_ramdisk() {
 
     # Minimal recovery database
     cat > "$RAMDISK/etc/passwd" <<'EOF'
-root:x:0:0:root:/root:/bin/bash
+root:x:0:0:root:/root:/bin/zsh
 EOF
 
     cat > "$RAMDISK/etc/group" <<'EOF'
@@ -139,10 +139,10 @@ mount -t tmpfs tmpfs /run
 cd /root
 
 export TERM=vt100
-export PS1='\[\e[1;36m\]shira\[\e[0m\]:\[\e[1;34m\]\w\[\e[0m\]# '
+export PS1='%B%F{cyan}shira%f%b:%B%F{blue}%~%f%b# '
 
 while true; do
-    setsid -c -w /bin/bash -i < /dev/ttyEboot0 >/dev/ttyEboot0 2>&1
+    setsid -c -w /bin/zsh -i < /dev/ttyEboot0 >/dev/ttyEboot0 2>&1
     sleep 1
 done
 EOF
