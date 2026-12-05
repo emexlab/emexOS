@@ -101,3 +101,65 @@ diff --git a/block/partitions/core.c b/block/partitions/core.c
  		dev_set_name(pdev, "%sp%d", dname, partno);
  	else
  		dev_set_name(pdev, "%s%d", dname, partno);
+diff --git a/include/linux/fs.h b/include/linux/fs.h
+--- a/include/linux/fs.h
++++ b/include/linux/fs.h
+@@ -1442,6 +1442,7 @@
+ #define SB_KERNMOUNT    BIT(22)	/* this is a kern_mount call */
+ #define SB_I_VERSION    BIT(23)	/* Update inode I_version field */
+ #define SB_LAZYTIME     BIT(25)	/* Update the on-disk [acm]times lazily */
++#define SB_RESTORERAMDISK BIT(26) /* Permanently read-only recovery rootfs */
+ 
+ /* These sb flags are internal to the kernel */
+ #define SB_DEAD         BIT(21)
+diff --git a/fs/super.c b/fs/super.c
+--- a/fs/super.c
++++ b/fs/super.c
+@@ -1024,8 +1024,21 @@
+ 	bool remount_rw = false;
+ 	bool force = fc->sb_flags & SB_FORCE;
+ 
+-	if (fc->sb_flags_mask & ~MS_RMT_MASK)
++	if (fc->sb_flags_mask & ~(MS_RMT_MASK | SB_RESTORERAMDISK))
+ 		return -EINVAL;
++
++	/* The seal is one-way and only applies to the initial rootfs. */
++	if (fc->sb_flags_mask & SB_RESTORERAMDISK) {
++		if (strcmp(sb->s_type->name, "rootfs") || force ||
++		    !(fc->sb_flags & SB_RESTORERAMDISK) ||
++		    !(fc->sb_flags_mask & SB_RDONLY) ||
++		    !(fc->sb_flags & SB_RDONLY))
++			return -EINVAL;
++	}
++	if ((sb->s_flags & SB_RESTORERAMDISK) &&
++	    (fc->sb_flags_mask & SB_RDONLY) &&
++	    !(fc->sb_flags & SB_RDONLY))
++		return -EPERM;
+ 	if (sb->s_writers.frozen != SB_UNFROZEN)
+ 		return -EBUSY;
+ 
+diff --git a/fs/fs_context.c b/fs/fs_context.c
+--- a/fs/fs_context.c
++++ b/fs/fs_context.c
+@@ -61,4 +61,13 @@ static int vfs_parse_sb_flag(struct fs_context *fc, const char *key)
+ {
+ 	unsigned int token;
+ 
++	if (!strcmp(key, "restoreramdisk")) {
++		if (fc->purpose != FS_CONTEXT_FOR_RECONFIGURE ||
++		    strcmp(fc->fs_type->name, "rootfs"))
++			return -EINVAL;
++		fc->sb_flags |= SB_RESTORERAMDISK;
++		fc->sb_flags_mask |= SB_RESTORERAMDISK;
++		return 0;
++	}
++
+ 	token = lookup_constant(common_set_sb_flag, key, 0);
+diff --git a/fs/proc_namespace.c b/fs/proc_namespace.c
+--- a/fs/proc_namespace.c
++++ b/fs/proc_namespace.c
+@@ -47,3 +47,4 @@ static int show_sb_opts(struct seq_file *m, struct super_block *sb)
+ {
+ 	static const struct proc_fs_opts fs_opts[] = {
++		{ SB_RESTORERAMDISK, ",restoreramdisk" },
+ 		{ SB_SYNCHRONOUS, ",sync" },

@@ -279,6 +279,14 @@ log()
     fi
 }
 
+fatal()
+{
+    printf 'restore: FATAL: %s\n' "$*" >&2
+    while true; do
+        sleep 3600
+    done
+}
+
 # we run as root
 cd /root
 
@@ -289,12 +297,10 @@ export TERM=vt100
 export SHELL=zsh
 export PS1='%B%F{cyan}shira%f%b:%B%F{blue}%~%f%b# '
 
-log "remounting root as read-only"
 # we need SSV
-mount -o remount,ro / || {
-    echo "FATAL: Failed to lock root filesystem"
-    exit 1
-}
+log "sealing recovery ramdisk"
+mount -o remount,ro,restoreramdisk / ||
+    fatal "Failed to seal recovery ramdisk"
 
 log "creating mounts"
 mount -t devtmpfs devtmpfs /dev
@@ -303,6 +309,64 @@ mount -t sysfs sysfs /sys
 # the attacker may has supplied
 mount -t tmpfs -o rw,nosuid,nodev,noexec,mode=1777 tmpfs /tmp
 mount -t tmpfs -o rw,nosuid,nodev,noexec,mode=0755 tmpfs /run
+
+log "waiting for NAND"
+
+for ((i = 0; i < 10; i++)); do
+    [ -b /dev/nand ] && break
+    sleep 1
+done
+
+[ -b /dev/nand ] || fatal "NAND not detected"
+
+log "partitioning NAND"
+
+sfdisk --quiet --wipe always --wipe-partitions always /dev/nand \
+    >/dev/null <<'PARTITIONS'
+label: gpt
+size=64MiB, name="Firmware"
+size=2GiB, name="System"
+name="Data"
+PARTITIONS
+
+[ "$?" -eq 0 ] || fatal "NAND partitioning failed"
+
+blockdev --rereadpt /dev/nand ||
+    fatal "Failed to reread partition table"
+
+log "waiting for NAND partitions"
+
+for ((i = 0; i < 10; i++)); do
+    if [ -b /dev/nandp1 ] &&
+       [ -b /dev/nandp2 ] &&
+       [ -b /dev/nandp3 ]; then
+        break
+    fi
+    sleep 1
+done
+
+log "formatting NAND"
+
+for part in 1 2 3; do
+    [ -b "/dev/nandp$part" ] ||
+        fatal "Missing NAND partition $part"
+done
+
+mkfs.ext4 -q -F -L Firmware /dev/nandp1 >/dev/null ||
+    fatal "Firmware formatting failed"
+
+mkfs.ext4 -q -F -L System /dev/nandp2 >/dev/null ||
+    fatal "System formatting failed"
+
+mkfs.ext4 -q -F -L Data /dev/nandp3 >/dev/null ||
+    fatal "Data formatting failed"
+
+log "mounting firmware partition"
+
+mount -t ext4 -o rw,noexec,nosuid,nodev /dev/nandp1 /mnt ||
+    fatal "Firmware mount failed"
+
+log "NAND preparation complete"
 
 log "dropping into root shell for now"
 # for now this, later it will be recoveryd which will get
