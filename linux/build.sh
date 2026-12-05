@@ -141,6 +141,12 @@ cd /root
 export TERM=vt100
 export PS1='%B%F{cyan}shira%f%b:%B%F{blue}%~%f%b# '
 
+# We need SSV
+mount -o remount,ro / || {
+    echo "FATAL: Failed to lock root filesystem"
+    exit 1
+}
+
 while true; do
     setsid -c -w /bin/zsh -i < /dev/ttyEboot0 >/dev/ttyEboot0 2>&1
     sleep 1
