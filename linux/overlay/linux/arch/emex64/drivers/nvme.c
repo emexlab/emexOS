@@ -10,6 +10,8 @@
 #include <linux/platform_device.h>
 #include <linux/reboot.h>
 #include <linux/spinlock.h>
+#include <linux/device.h>
+#include <linux/sysfs.h>
 #include <asm/emex64.h>
 #include <asm/setup.h>
 
@@ -338,6 +340,15 @@ static int emex64_nvme_get_address(struct nvme_ctrl *ctrl, char *buf, int size)
 	return snprintf(buf, size, "emex64-nvme\n");
 }
 
+static ssize_t storage_role_show(struct device *dev,
+                                 struct device_attribute *attr,
+                                 char *buf)
+{
+	return sysfs_emit(buf, "nand\n");
+}
+
+static DEVICE_ATTR_RO(storage_role);
+
 static const struct nvme_ctrl_ops emex64_nvme_ctrl_ops = {
 	.name				= "emex64",
 	.module				= THIS_MODULE,
@@ -562,6 +573,12 @@ static int __init emex64_nvme_init(void)
 	if(ret)
 	{
 		goto put_ctrl;
+	}
+
+	ret = device_create_file(dev->ctrl.device, &dev_attr_storage_role);
+	if(ret)
+	{
+		goto uninit_ctrl;
 	}
 
 	ret = emex64_nvme_enable(dev);
