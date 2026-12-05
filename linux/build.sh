@@ -189,6 +189,12 @@ EOF
     lz4 -l -1 -c "$BUILD/ramdisk.cpio" > "$OUT/ramdisk.cpio.lz4"
     rm -f "$BUILD/ramdisk.cpio" "$BUILD/ramdisk.cpio.files"
 
+    PLD_OUT=$HERE/Build
+
+    mkdir "$PLD_OUT"
+
+    
+
     "$IMG4" --ecid "$ECID" sign "$KEYS" \
         rdsk "emexOS Linux Ramdisk" \
         "$OUT/ramdisk.cpio.lz4" \

@@ -25,6 +25,7 @@ KERNEL_LDFLAGS := -shared -Bsymbolic -z max-page-size=0x1000 -e _start -T snu/ke
 
 KERNELCACHE_SOURCES := snu/main.c snu/icm.c snu/exception.c snu/arch/emex64/mm/pmm.c snu/arch/emex64/mm/pmap.c snu/arch/emex64/mm/kmalloc.c snu/arch/emex64/time.c
 KERNELCACHE_OBJECTS := $(patsubst snu/%.c,Build/snu/%.o,$(KERNELCACHE_SOURCES))
+KERNELCACHE_IM4P := Build/kernelcache.im4p
 KERNELCACHE := Build/kernelcache.img4
 
 BUILD_STYLE ?= DEVELOPMENT
@@ -50,14 +51,15 @@ Build/snu/%.o: snu/%.c | $(EMEX64_LLVM)/clang
 Build/snu.elf: $(KERNELCACHE_OBJECTS) snu/kernelcache.lds
 	$(LD) $(KERNEL_LDFLAGS) -o $@ $(KERNELCACHE_OBJECTS)
 
-$(KERNELCACHE): Build/snu.elf eboot-tools
-	$(IMG4) --ecid $$(cat $(ECID)) --kbag prod:00112233445566778899aabbccddeeff:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef sign "$(IMG4_KEYS)" krnl "SNU 1.0.0" $< $@
+$(KERNELCACHE_IM4P): Build/snu.elf eboot-tools
+	$(IMG4) --kbag prod:00112233445566778899aabbccddeeff:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef pack krnl "SNU 1.0.0" $< $@
 
-eboot: $(KERNELCACHE)
+eboot: $(KERNELCACHE_IM4P)
 	CLICOLOR_FORCE=1 cmake -S $(EBOOT) -B $(EBOOT_BUILD) -G Ninja \
 		-DCMAKE_COLOR_DIAGNOSTICS=ON \
 		-DBUILD_STYLE="$(BUILD_STYLE)" \
 		-DIMG4_KEYS="$(abspath $(IMG4_KEYS))" \
+		-DEXTRA_BOOT_IM4P="$(abspath $(KERNELCACHE_IM4P))" \
 		-DEXTRA_DISK_FILES="$(abspath $(KERNELCACHE))"
 	cmake --build $(EBOOT_BUILD)
 
