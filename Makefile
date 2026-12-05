@@ -100,8 +100,14 @@ Build/linux.img4:
 Build/irecovery/bin/irecovery:
 	sh tools/irecovery/build.sh
 
+# linux
+
 run-dfu-linux-verbose: all $(NVRAM_TOOL) Build/irecovery/bin/irecovery Build/linux.img4
 	$(NVRAM_TOOL) -f "$(NVRAM)" boot-args=-v
+	sh ./bootl.sh
+
+run-dfu-linux: all $(NVRAM_TOOL) Build/irecovery/bin/irecovery Build/linux.img4
+	$(NVRAM_TOOL) -f "$(NVRAM)" boot-args=
 	sh ./bootl.sh
 
 clean:
