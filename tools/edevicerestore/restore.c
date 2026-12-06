@@ -27,6 +27,7 @@
 #include <string.h>
 #include <errno.h>
 #include "restore.h"
+#include "log.h"
 
 #define EDR_RESTORE_VID 0xe640
 #define EDR_RESTORE_PID 0x0004
@@ -40,7 +41,7 @@
 /* USB is horrible~ */
 libusb_device_handle *edr_wait_on_restore(libusb_context *ctx)
 {
-    printf("Waiting for device to enter Restore mode...\n");
+    edr_log(EDR_LOG_INFO, "Waiting for device to enter Restore mode...");
 
     for(int count = 0; count < 120; count++)
     {
@@ -80,11 +81,11 @@ libusb_device_handle *edr_wait_on_restore(libusb_context *ctx)
             if(err == 0)
             {
                 libusb_free_device_list(devices, 1);
-                printf("Found device in Restore mode\n");
+                edr_log(EDR_LOG_SUCCESS, "Found device in Restore mode");
                 return device;
             }
 
-            fprintf(stderr, "USB error: %s\n", libusb_error_name(err));
+            edr_log(EDR_LOG_ERROR, "%s", libusb_error_name(err));
             libusb_close(device);
         }
 
@@ -184,14 +185,7 @@ int edr_restore_receive_response(libusb_device_handle *client,
                 if(sscanf(line, "Progress VerifySystem %" SCNu64 " %" SCNu64, &done, &total) == 2 && total > 0 && done <= total)
                 {
                     double progress = (double)done / (double)total * 100.0;
-                    int filled = (int)(progress / 2.0);
-                    printf("\r[");
-                    for(int i = 0; i < 50; i++)
-                    {
-                        putchar(i < filled ? '=' : ' ');
-                    }
-                    printf("] %5.1f%%", progress);
-                    fflush(stdout);
+                    edr_log_progress(NULL, progress);
                     if(done == total)
                     {
                         printf("\n");
@@ -201,9 +195,96 @@ int edr_restore_receive_response(libusb_device_handle *client,
                 continue;
             }
 
-            printf("%s\n", line);
-            fflush(stdout);
+            /* hell naw, this spaghetti code is awful */
+            if(strncmp(line, "OK Verified ", 12) == 0)
+            {
+                edr_log(EDR_LOG_SUCCESS, "Verified %s", line + 12);
+                goto skip_log;
+            }
+            if(strcmp(line, "OK Authorized") == 0)
+            {
+                edr_log(EDR_LOG_SUCCESS, "Restore authorized");
+                goto skip_log;
+            }
+            if(strcmp(line, "Log Partitioning NAND") == 0)
+            {
+                edr_log(EDR_LOG_INFO, "Creating partition map...");
+                goto skip_log;
+            }
+            if(strcmp(line, "OK Formatted") == 0)
+            {
+                edr_log(EDR_LOG_SUCCESS, "Filesystems created");
+                goto skip_log;
+            }
+            else if(strcmp(line, "OK Mounted") == 0)
+            {
+                edr_log(EDR_LOG_SUCCESS, "Filesystems mounted");
+                goto skip_log;
+            }
+            else if(strncmp(line, "Log Installing ", 15) == 0)
+            {
+                edr_log(EDR_LOG_INFO, "Installing %s...", line + 15);
+                goto skip_log;
+            }
+            else if(strcmp(line, "OK FirmwareStaged") == 0)
+            {
+                edr_log(EDR_LOG_SUCCESS, "Firmware installed successfully");
+                goto skip_log;
+            }
+            else if(strcmp(line, "OK Partitioned") == 0)
+            {
+                edr_log(EDR_LOG_SUCCESS, "Partition map created");
+                goto skip_log;
+            }
+            else if(strcmp(line, "Log Formatting Firmware and Data") == 0)
+            {
+                edr_log(EDR_LOG_INFO, "Creating filesystems (%s and %s)...", "Firmware", "Data");
+                goto skip_log;
+            }
+            else if(strcmp(line, "Log Flushing filesystem") == 0)
+            {
+                edr_log(EDR_LOG_INFO, "Flushing filesystem...");
+                goto skip_log;
+            }
+            else if(strcmp(line, "Log Filesystem synced") == 0)
+            {
+                edr_log(EDR_LOG_SUCCESS, "Filesystem synchronized");
+                goto skip_log;
+            }
+            else if(strcmp(line, "Log Filesystem cache flushed") == 0)
+            {
+                edr_log(EDR_LOG_SUCCESS, "Filesystem cache flushed");
+                goto skip_log;
+            }
+            else if(strcmp(line, "Log Verifying filesystem") == 0)
+            {
+                edr_log(EDR_LOG_INFO, "Verifying filesystem...");
+                goto skip_log;
+            }
+            else if(strcmp(line, "OK SystemVerified") == 0)
+            {
+                edr_log(EDR_LOG_SUCCESS, "Filesystem verified");
+                goto skip_log;
+            }
+            else if(strcmp(line, "OK Complete") == 0)
+            {
+                edr_log(EDR_LOG_SUCCESS, "Status: %s", "Restore Finished");
+                goto skip_log;
+            }
+            else if(strcmp(line, "OK Rebooting") == 0)
+            {
+                edr_log(EDR_LOG_SUCCESS, "Rebooting device");
+                goto skip_log;
+            }
 
+            if(strncmp(line, "OK Ready", 8) == 0)
+            {
+                return LIBUSB_SUCCESS;
+            }
+
+            edr_log(EDR_LOG_DEBUG, "%s", line);
+
+        skip_log:
             if(strncmp(line, "Progress ", 9) == 0 ||
                strncmp(line, "Log ", 4) == 0)
             {
@@ -252,8 +333,7 @@ int edr_restore_send_payload(libusb_device_handle *client,
         return err;
     }
 
-    printf("Sending %s (%zu bytes)...\n", key, size);
-    printf("Uploading [%50s]   0.0%%", "");
+    edr_log(EDR_LOG_INFO, "Sending %s (%zu bytes)...", key, size);
     fflush(stdout);
 
     size_t sent = 0;
@@ -264,26 +344,20 @@ int edr_restore_send_payload(libusb_device_handle *client,
         err = edr_restore_send(client, (const unsigned char *)payload + sent, chunk);
         if(err != LIBUSB_SUCCESS)
         {
-            fprintf(stderr, "\nERROR: Transfer failed at %zu/%zu: %s\n", sent, size, libusb_error_name(err));
+            fflush(stdout);
+            printf("\n");
+            edr_log(EDR_LOG_ERROR, "Transfer failed at %zu/%zu: %s", sent, size, libusb_error_name(err));
             return err;
         }
 
         sent += chunk;
 
         double progress = (double)sent / (double)size * 100.0;
-        int filled = (int)(progress / 2.0);
-
-        printf("\rUploading [");
-        for(int i = 0; i < 50; i++)
-        {
-            putchar(i < filled ? '=' : ' ');
-        }
-        printf("] %5.1f%%", progress);
-        fflush(stdout);
+        edr_log_progress("Uploading", progress);
     }
 
     printf("\n");
-    printf("Waiting for %s verification...\n", key);
+    edr_log(EDR_LOG_INFO, "Waiting for %s verification...", key);
     fflush(stdout);
 
     snprintf(expected, sizeof(expected), "OK Verified %s", key);
@@ -342,7 +416,7 @@ int edr_restore_send_system(libusb_device_handle *client,
         return err;
     }
 
-    printf("Sending filesystem now...\n");
+    edr_log(EDR_LOG_INFO, "Sending filesystem now...");
 
     err = edr_restore_send_payload_data(client, filesystem, filesystem_size, false);
     if(err != LIBUSB_SUCCESS)
@@ -350,7 +424,7 @@ int edr_restore_send_system(libusb_device_handle *client,
         return err;
     }
 
-    printf("Done sending filesystem\n");
+    edr_log(EDR_LOG_SUCCESS, "Done sending filesystem");
 
     return edr_restore_receive_response(client, "OK SystemVerified");
 }
@@ -431,9 +505,6 @@ int edr_restore_send_payload_data(libusb_device_handle *client,
                                   bool show_uploading)
 {
     size_t sent = 0;
-
-    printf("%s[%50s]   0.0%%", "", show_uploading ? "Uploading " : "");
-    fflush(stdout);
     while(sent < size)
     {
 
@@ -442,22 +513,14 @@ int edr_restore_send_payload_data(libusb_device_handle *client,
         if(err != LIBUSB_SUCCESS)
         {
             printf("\n");
-            fprintf(stderr, "ERROR: USB transfer failed: %s\n", libusb_error_name(err));
+            edr_log(EDR_LOG_ERROR, "USB transfer failed: %s", libusb_error_name(err));
             return err;
         }
 
         sent += chunk;
 
         double progress = (double)sent / (double)size * 100.0;
-        int filled = (int)(progress / 2.0);
-
-        printf("\r%s[", show_uploading ? "Uploading " : "");
-        for(int i = 0; i < 50; i++)
-        {
-            putchar(i < filled ? '=' : ' ');
-        }
-        printf("] %5.1f%%", progress);
-        fflush(stdout);
+        edr_log_progress(show_uploading ? "Uploading" : NULL, progress);
     }
     printf("\n");
 

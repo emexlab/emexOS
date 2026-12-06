@@ -25,6 +25,7 @@
 #include <string.h>
 #include <openssl/sha.h>
 #include "epsw.h"
+#include "log.h"
 
 unsigned char *edr_epsw_extract_file(zip_t *epsw,
                                      const char *path,
@@ -124,7 +125,7 @@ unsigned char *edr_epsw_extract_component(zip_t *epsw,
 
     uint64_t expected_size = 0;
     plist_get_uint_val(plist_dict_get_item(entry, "Size"), &expected_size);
-    printf("Extracting %s (%s)...\n", component, path);
+    edr_log(EDR_LOG_INFO, "Extracting %s (%s)...", component, path);
 
     unsigned char *buffer = edr_epsw_extract_file(epsw, path, size, 512UL * 1024 * 1024);
 

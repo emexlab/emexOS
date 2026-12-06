@@ -33,6 +33,7 @@
 #include "epsw.h"
 #include "recovery.h"
 #include "restore.h"
+#include "log.h"
 
 enum: uint8_t {
     RM_COM, /* component */
@@ -106,14 +107,14 @@ int main(int argc, char *argv[])
     zip_t *epsw = zip_open(argv[1], ZIP_RDONLY, &zip_error);
     if(epsw == NULL)
     {
-        fprintf(stderr, "ERROR: couldn't open EPSW\n");
+        edr_log(EDR_LOG_ERROR, "couldn't open EPSW");
         return 1;
     }
 
     plist_t manifest = edr_epsw_read_manifest(epsw);
     if(manifest == NULL)
     {
-        fprintf(stderr, "ERROR: couldn't read BuildManifest\n");
+        edr_log(EDR_LOG_ERROR, "couldn't read BuildManifest");
         zip_close(epsw);
         goto fail;
     }
@@ -125,7 +126,7 @@ int main(int argc, char *argv[])
     const struct irecv_device_info *info = edr_wait_on_client(&client, 0);
     if(info == NULL)
     {
-        fprintf(stderr, "ERROR: couldn't connect to the device\n");
+        edr_log(EDR_LOG_ERROR, "couldn't connect to the device");
         goto fail;
     }
 
@@ -133,22 +134,20 @@ int main(int argc, char *argv[])
     int mode = 0;
     if(irecv_get_mode(client, &mode) != IRECV_E_SUCCESS)
     {
-        fprintf(stderr, "ERROR: couldn't get the mode the device is in\n");
+        edr_log(EDR_LOG_ERROR, "couldn't get the mode the device is in");
         goto fail_close_device;
     }
 
     if(mode != IRECV_K_DFU_MODE)
     {
-        fprintf(stderr, "ERROR: your device is not in DFU mode, please reboot it into DFU mode\n");
+        edr_log(EDR_LOG_ERROR, "your device is not in DFU mode, please reboot it into DFU mode");
         goto fail_close_device;
     }
 
     /* okay guys here it is */
-    printf("Found device in DFU mode\n");
-    printf("ECID: %llu\n", info->ecid);
-
-    /* there is only one anyways ;-; */
-    printf("Identified device as e642500ap, EmexGeneric1,1\n");
+    edr_log(EDR_LOG_SUCCESS, "Found device in DFU mode");
+    edr_log(EDR_LOG_INFO, "ECID: %llu", info->ecid);
+    edr_log(EDR_LOG_INFO, "Identified device as %s, %s", "e642500ap", "EmexGeneric1,1");    /* there is only one anyways ;-; */
 
     /**
      * SecureROM -> Recovery Mode
@@ -156,7 +155,7 @@ int main(int argc, char *argv[])
     irecv_error_t err = edr_upload_epsw_component(client, epsw, manifest, "eBSS");
     if(err != IRECV_E_SUCCESS)
     {
-        fprintf(stderr, "ERROR: failed sending eBSS to device: %s\n", irecv_strerror(err));
+        edr_log(EDR_LOG_ERROR, "failed sending eBSS to device: %s", irecv_strerror(err));
         goto fail_close_device;
     }
 
@@ -164,53 +163,55 @@ int main(int argc, char *argv[])
     info = edr_wait_on_client(&client, info->ecid);
     if(info == NULL)
     {
-        fprintf(stderr, "ERROR: couldn't connect to the device\n");
+        edr_log(EDR_LOG_ERROR, "couldn't connect to the device");
         goto fail;
     }
 
     err = edr_upload_epsw_component(client, epsw, manifest, "eBEC");
     if(err != IRECV_E_SUCCESS)
     {
-        fprintf(stderr, "ERROR: failed sending eBEC to device: %s\n", irecv_strerror(err));
+        edr_log(EDR_LOG_ERROR, "failed sending eBEC to device: %s", irecv_strerror(err));
         goto fail_close_device;
     }
 
     irecv_close(client);
+    edr_log(EDR_LOG_INFO, "Waiting for device to enter Recovery mode...");
     info = edr_wait_on_client(&client, info->ecid);
     if(info == NULL)
     {
-        fprintf(stderr, "ERROR: couldn't connect to the device\n");
+        edr_log(EDR_LOG_ERROR, "couldn't connect to the device");
         goto fail;
     }
 
     /* checking if device sits in Recovery Mode */
     if(irecv_get_mode(client, &mode) != IRECV_E_SUCCESS)
     {
-        fprintf(stderr, "ERROR: couldn't get the mode the device is in\n");
+        edr_log(EDR_LOG_ERROR, "couldn't get the mode the device is in");
         goto fail_close_device;
     }
 
     if(mode < IRECV_K_RECOVERY_MODE_1 ||
        mode > IRECV_K_RECOVERY_MODE_4)
     {
-        fprintf(stderr, "ERROR: your device is not in Recovery mode, please reboot it into DFU mode and try again\n");
+        edr_log(EDR_LOG_ERROR, "your device is not in Recovery mode, please reboot it into DFU mode and try again");
         goto fail_close_device;
     }
+    edr_log(EDR_LOG_SUCCESS, "Found device in Recovery mode");
 
     /* now we gotta need this */
-    printf("Recovery Mode Environment:\n");
+    edr_log(EDR_LOG_INFO, "Recovery Mode Environment:");
     char *value = NULL;
 
     /* reporting to use in what environment we are in */
     err = irecv_getenv(client, "build-version", &value);
     if(err == IRECV_E_SUCCESS)
     {
-        printf("eBoot build-version=%s\n", value);
+        edr_log(EDR_LOG_INFO, "eBoot build-version=%s", value);
         free(value);
     }
     else
     {
-        fprintf(stderr, "ERROR: couldn't get build-version env: %s\n", irecv_strerror(err));
+        edr_log(EDR_LOG_ERROR, "couldn't get build-version env: %s", irecv_strerror(err));
         goto fail_close_device;
     }
 
@@ -218,12 +219,12 @@ int main(int argc, char *argv[])
     err = irecv_getenv(client, "build-style", &value);
     if(err == IRECV_E_SUCCESS)
     {
-        printf("eBoot build-style=%s\n", value);
+        edr_log(EDR_LOG_INFO, "eBoot build-style=%s", value);
         free(value);
     }
     else
     {
-        fprintf(stderr, "ERROR: couldn't get build-style env: %s\n", irecv_strerror(err));
+        edr_log(EDR_LOG_ERROR, "couldn't get build-style env: %s", irecv_strerror(err));
         goto fail_close_device;
     }
 
@@ -237,7 +238,7 @@ int main(int argc, char *argv[])
             err = edr_upload_epsw_component(client, epsw, manifest, recovery_mode_steps[i].payload);
             if(err != IRECV_E_SUCCESS)
             {
-                fprintf(stderr, "ERROR: failed sending component '%s' to device: %s\n", recovery_mode_steps[i].payload, irecv_strerror(err));
+                edr_log(EDR_LOG_ERROR, "failed sending component '%s' to device: %s", recovery_mode_steps[i].payload, irecv_strerror(err));
                 goto fail_close_device;
             }
         }
@@ -246,7 +247,7 @@ int main(int argc, char *argv[])
             err = irecv_send_command(client, recovery_mode_steps[i].payload);
             if(err != IRECV_E_SUCCESS)
             {
-                fprintf(stderr, "ERROR: couldn't send command '%s': %s\n", recovery_mode_steps[i].payload, irecv_strerror(err));
+                edr_log(EDR_LOG_ERROR, "couldn't send command '%s': %s", recovery_mode_steps[i].payload, irecv_strerror(err));
                 goto fail_close_device;
             }
         }
@@ -267,7 +268,7 @@ int main(int argc, char *argv[])
     libusb_device_handle *restore_client = edr_wait_on_restore(usb_ctx);
     if(restore_client == NULL)
     {
-        fprintf(stderr, "ERROR: Restore mode timeout\n");
+        edr_log(EDR_LOG_ERROR, "Restore mode timeout");
         libusb_exit(usb_ctx);
         goto fail;
     }
@@ -301,7 +302,7 @@ int main(int argc, char *argv[])
         }
     }
 
-    printf("DONE\n");
+    edr_log(EDR_LOG_SUCCESS, "DONE");
 
     zip_close(epsw);
     return 0;

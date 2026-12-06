@@ -24,6 +24,7 @@
 #include <stdlib.h>
 #include <unistd.h>
 #include "recovery.h"
+#include "log.h"
 
 static int edr_progress_callback(irecv_client_t client,
                                  const irecv_event_t *event)
@@ -43,14 +44,10 @@ static int edr_progress_callback(irecv_client_t client,
     /*
      * variables almost on GNU sexual commentary level
      * and luckily iot is not a boolean.
+     *
+     * sadddd the filled variable is gone =<
      */
-    int filled = (int)(progress / 2.0);
-    printf("\rUploading [");
-    for(int i = 0; i < 50; i++)
-    {
-        putchar(i < filled ? '=' : ' ');
-    }
-    printf("] %5.1f%% ", progress);
+    edr_log_progress("Uploading", progress);
 
     if(progress >= 100.0)
     {
@@ -119,7 +116,7 @@ irecv_error_t edr_upload_epsw_component(irecv_client_t client,
         return IRECV_E_UNKNOWN_ERROR;
     }
 
-    printf("Sending %s (%zu bytes)...\n", component, size);
+    edr_log(EDR_LOG_INFO, "Sending %s (%zu bytes)...", component, size);
 
     irecv_error_t err = irecv_send_buffer(client, payload, size, IRECV_SEND_OPT_DFU_NOTIFY_FINISH);
 
