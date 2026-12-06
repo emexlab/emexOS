@@ -115,6 +115,8 @@ static irecv_error_t edr_upload_img4_payload(irecv_client_t client,
     return irecv_send_file(client, img4_path, IRECV_SEND_OPT_DFU_NOTIFY_FINISH);
 }
 
+/** extraction code **/
+
 static unsigned char *edr_epsw_extract_file(zip_t *epsw,
                                             const char *path,
                                             size_t *size,
@@ -179,6 +181,102 @@ static unsigned char *edr_epsw_extract_file(zip_t *epsw,
     return buffer;
 }
 
+static plist_t edr_epsw_read_manifest(zip_t *epsw)
+{
+    size_t size = 0;
+
+    unsigned char *buffer = edr_epsw_extract_file(epsw, "BuildManifest.plist", &size, 1024 * 1024);
+    if(buffer == NULL)
+    {
+        return NULL;
+    }
+
+    plist_t manifest = NULL;
+    plist_from_memory((const char *)buffer, (uint32_t)size, &manifest, NULL);
+
+    free(buffer);
+    return manifest;
+}
+
+static unsigned char *edr_epsw_extract_component(zip_t *epsw,
+                                                 plist_t manifest,
+                                                 const char *component,
+                                                 size_t *size)
+{
+    plist_t entries = plist_dict_get_item(manifest, "Manifest");
+    plist_t entry = plist_dict_get_item(entries, component);
+
+    if(entry == NULL)
+    {
+        fprintf(stderr, "ERROR: missing component %s\n", component);
+        return NULL;
+    }
+
+    char *path = NULL;
+    plist_get_string_val(plist_dict_get_item(entry, "Path"), &path);
+    if(path == NULL)
+    {
+        return NULL;
+    }
+
+    uint64_t expected_size = 0;
+    plist_get_uint_val(plist_dict_get_item(entry, "Size"), &expected_size);
+    printf("Extracting %s (%s)...\n", component, path);
+
+    unsigned char *buffer = edr_epsw_extract_file(epsw, path, size, 512UL * 1024 * 1024);
+
+    free(path);
+    if(buffer == NULL)
+    {
+        return NULL;
+    }
+
+    if(*size != expected_size)
+    {
+        free(buffer);
+        return NULL;
+    }
+
+    unsigned char digest[SHA256_DIGEST_LENGTH];
+    SHA256(buffer, *size, digest);
+    char *expected_digest = NULL;
+    uint64_t digest_size = 0;
+
+    plist_get_data_val(plist_dict_get_item(entry, "SHA256"), &expected_digest, &digest_size);
+
+    if(expected_digest == NULL || digest_size != SHA256_DIGEST_LENGTH || memcmp(digest, expected_digest, SHA256_DIGEST_LENGTH) != 0)
+    {
+        fprintf(stderr, "ERROR: checksum mismatch for %s\n", component);
+        free(expected_digest);
+        free(buffer);
+        return NULL;
+    }
+
+    free(expected_digest);
+    return buffer;
+}
+
+static irecv_error_t edr_upload_epsw_component(irecv_client_t client,
+                                               zip_t *epsw,
+                                               plist_t manifest,
+                                               const char *component)
+{
+    size_t size = 0;
+    unsigned char *payload = edr_epsw_extract_component(epsw, manifest, component, &size);
+
+    if(payload == NULL)
+    {
+        return IRECV_E_UNKNOWN_ERROR;
+    }
+
+    printf("Sending %s (%zu bytes)...\n", component, size);
+
+    irecv_error_t err = irecv_send_buffer(client, payload, size, IRECV_SEND_OPT_DFU_NOTIFY_FINISH);
+
+    free(payload);
+    return err;
+}
+
 int main(int argc, char *argv[])
 {
     const char *epsw_path = NULL;
@@ -189,6 +287,22 @@ int main(int argc, char *argv[])
         return 1;
     }
 
+    int zip_error = 0;
+    zip_t *epsw = zip_open(argv[1], ZIP_RDONLY, &zip_error);
+    if(epsw == NULL)
+    {
+        fprintf(stderr, "ERROR: couldn't open EPSW\n");
+        return 1;
+    }
+
+    plist_t manifest = edr_epsw_read_manifest(epsw);
+    if(manifest == NULL)
+    {
+        fprintf(stderr, "ERROR: couldn't read BuildManifest\n");
+        zip_close(epsw);
+        goto fail;
+    }
+
     /**
      * Looking for device
      **/
@@ -197,7 +311,7 @@ int main(int argc, char *argv[])
     if(info == NULL)
     {
         fprintf(stderr, "ERROR: couldn't connect to the device\n");
-        return 1;
+        goto fail;
     }
 
     /* checking mode */
@@ -205,13 +319,13 @@ int main(int argc, char *argv[])
     if(irecv_get_mode(client, &mode) != IRECV_E_SUCCESS)
     {
         fprintf(stderr, "ERROR: couldn't get the mode the device is in\n");
-        return 1;
+        goto fail;
     }
 
     if(mode != IRECV_K_DFU_MODE)
     {
         fprintf(stderr, "ERROR: your device is not in DFU mode, please reboot it into DFU mode\n");
-        return 1;
+        goto fail;
     }
 
     /* okay guys here it is */
@@ -225,11 +339,11 @@ int main(int argc, char *argv[])
      * SecureROM -> Recovery Mode
      **/
     printf("Sending eBSS...\n");
-    irecv_error_t err = edr_upload_img4_payload(client, "eBoot/Build/img4/ebss.img4");
+    irecv_error_t err = edr_upload_epsw_component(client, epsw, manifest, "eBSS");
     if(err != IRECV_E_SUCCESS)
     {
         fprintf(stderr, "ERROR: failed sending eBSS to device: %s\n", irecv_strerror(err));
-        return 1;
+        goto fail;
     }
 
     irecv_close(client);
@@ -237,33 +351,38 @@ int main(int argc, char *argv[])
     if(info == NULL)
     {
         fprintf(stderr, "ERROR: couldn't connect to the device\n");
-        return 1;
+        goto fail;
     }
 
     printf("Sending eBEC...\n");
-    err = edr_upload_img4_payload(client, "eBoot/Build/img4/ebec.img4");
+    err = edr_upload_epsw_component(client, epsw, manifest, "eBEC");
     if(err != IRECV_E_SUCCESS)
     {
         fprintf(stderr, "ERROR: failed sending eBEC to device: %s\n", irecv_strerror(err));
-        return 1;
+        goto fail;
     }
 
     /* checking if device sits in Recovery Mode */
     if(irecv_get_mode(client, &mode) != IRECV_E_SUCCESS)
     {
         fprintf(stderr, "ERROR: couldn't get the mode the device is in\n");
-        return 1;
+        goto fail;
     }
 
     if(mode >= IRECV_K_RECOVERY_MODE_1 &&
        mode <= IRECV_K_RECOVERY_MODE_4)
     {
         fprintf(stderr, "ERROR: your device is not in Recovery mode, please reboot it into DFU mode and try again\n");
-        return 1;
+        goto fail;
     }
 
+    /* now we gotta need this */
     printf("Recovery Mode Environment:\n");
 
     irecv_close(client);
     return 0;
+
+fail:
+    zip_close(epsw);
+    return 1;
 }

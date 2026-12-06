@@ -76,7 +76,7 @@ $(NVRAM_TOOL): tools/nvram/main.c $(EBOOT)/src/nvram.c | Build
 	cc -O2 -Wall -I$(EBOOT)/include -o $@ tools/nvram/main.c $(EBOOT)/src/nvram.c
 
 $(EDEVICERESTORE_TOOL): tools/edevicerestore/main.c | Build
-	cc -O2 -Wall $(IRECOVERY_CFLAGS) -o $@ tools/edevicerestore/main.c $(IRECOVERY_LDFLAGS) $(EDEVICERESTORE_CFLAGS)
+	cc -O2 -Wall $(IRECOVERY_CFLAGS) -o $@ tools/edevicerestore/main.c $(IRECOVERY_LDFLAGS) $(EDEVICERESTORE_CFLAGS) $(EDEVICERESTORE_LIBS)
 
 $(EMEX64_LLVM)/clang:
 	$(EMEXTOOLCHAIN)/llvm/build.sh
