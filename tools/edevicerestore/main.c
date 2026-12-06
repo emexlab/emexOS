@@ -429,6 +429,43 @@ int main(int argc, char *argv[])
         goto fail_close_device;
     }
 
+    /* yesh~~ */
+    err = edr_upload_epsw_component(client, epsw, manifest, "RestoreRamDisk");
+    if(err != IRECV_E_SUCCESS)
+    {
+        fprintf(stderr, "ERROR: failed sending RestoreLogo to device: %s\n", irecv_strerror(err));
+        goto fail_close_device;
+    }
+
+    err = irecv_send_command(client, "ramdisk");
+    if(err != IRECV_E_SUCCESS)
+    {
+        fprintf(stderr, "ERROR: couldn't send command: %s\n", irecv_strerror(err));
+        goto fail_close_device;
+    }
+
+    /* boot that bootie bitch up */
+    err = edr_upload_epsw_component(client, epsw, manifest, "RestoreKernelCache");
+    if(err != IRECV_E_SUCCESS)
+    {
+        fprintf(stderr, "ERROR: failed sending RestoreLogo to device: %s\n", irecv_strerror(err));
+        goto fail_close_device;
+    }
+
+    err = irecv_send_command(client, "boot-args quiet loglevel=0 restore-ui");
+    if(err != IRECV_E_SUCCESS)
+    {
+        fprintf(stderr, "ERROR: couldn't send command: %s\n", irecv_strerror(err));
+        goto fail_close_device;
+    }
+
+    err = irecv_send_command(client, "bootx");
+    if(err != IRECV_E_SUCCESS)
+    {
+        fprintf(stderr, "ERROR: couldn't send command: %s\n", irecv_strerror(err));
+        goto fail_close_device;
+    }
+
     irecv_close(client);
     zip_close(epsw);
     return 0;
