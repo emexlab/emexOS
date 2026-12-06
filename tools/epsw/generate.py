@@ -25,7 +25,7 @@ def main():
     fw = root / 'eBoot/Build/im4p'
     rec = root / 'linux/Build/im4p'
     if a.os == 'linux':
-        fw = rec / 'boot'
+        fw = rec
         kernel = fw / 'kernelcache.im4p'
         system = a.system or fw / 'System.im4p'
     else:
@@ -51,8 +51,6 @@ def main():
         ('RestoreKernelCache', rec/'linux.im4p', 'Restore/linux.im4p', 'rkrn', 'Restore'),
         ('KernelCache', kernel, 'kernelcache.im4p', 'krnl', 'Boot'),
     ]
-    if a.os == 'linux':
-        components.append(('RestoreBootManifest', rec/'boot-manifest.im4p', 'Restore/boot-manifest.im4p', 'bman', 'Restore'))
     if system:
         components.append(('System', system, 'System.im4p', 'syst', 'Boot'))
     missing = [str(src) for _, src, _, _, _ in components if not src.is_file() or src.stat().st_size == 0]
@@ -101,9 +99,6 @@ def main():
         if os.path.exists(name):
             os.unlink(name)
     print(f'Created {out}')
-    if not system:
-        print('Note: no system filesystem payload included; firmware/recovery archive only.')
-    print('Note: archive metadata and SHA256 checksums are not signatures; verify IM4P authorization before use.')
 
 if __name__ == '__main__':
     try:
