@@ -263,7 +263,6 @@ static irecv_error_t edr_upload_epsw_component(irecv_client_t client,
 {
     size_t size = 0;
     unsigned char *payload = edr_epsw_extract_component(epsw, manifest, component, &size);
-
     if(payload == NULL)
     {
         return IRECV_E_UNKNOWN_ERROR;
@@ -319,13 +318,13 @@ int main(int argc, char *argv[])
     if(irecv_get_mode(client, &mode) != IRECV_E_SUCCESS)
     {
         fprintf(stderr, "ERROR: couldn't get the mode the device is in\n");
-        goto fail;
+        goto fail_close_device;
     }
 
     if(mode != IRECV_K_DFU_MODE)
     {
         fprintf(stderr, "ERROR: your device is not in DFU mode, please reboot it into DFU mode\n");
-        goto fail;
+        goto fail_close_device;
     }
 
     /* okay guys here it is */
@@ -343,7 +342,7 @@ int main(int argc, char *argv[])
     if(err != IRECV_E_SUCCESS)
     {
         fprintf(stderr, "ERROR: failed sending eBSS to device: %s\n", irecv_strerror(err));
-        goto fail;
+        goto fail_close_device;
     }
 
     irecv_close(client);
@@ -359,6 +358,14 @@ int main(int argc, char *argv[])
     if(err != IRECV_E_SUCCESS)
     {
         fprintf(stderr, "ERROR: failed sending eBEC to device: %s\n", irecv_strerror(err));
+        goto fail_close_device;
+    }
+
+    irecv_close(client);
+    info = edr_wait_on_client(&client, info->ecid);
+    if(info == NULL)
+    {
+        fprintf(stderr, "ERROR: couldn't connect to the device\n");
         goto fail;
     }
 
@@ -366,22 +373,52 @@ int main(int argc, char *argv[])
     if(irecv_get_mode(client, &mode) != IRECV_E_SUCCESS)
     {
         fprintf(stderr, "ERROR: couldn't get the mode the device is in\n");
-        goto fail;
+        goto fail_close_device;
     }
 
-    if(mode >= IRECV_K_RECOVERY_MODE_1 &&
-       mode <= IRECV_K_RECOVERY_MODE_4)
+    if(mode < IRECV_K_RECOVERY_MODE_1 ||
+       mode > IRECV_K_RECOVERY_MODE_4)
     {
         fprintf(stderr, "ERROR: your device is not in Recovery mode, please reboot it into DFU mode and try again\n");
-        goto fail;
+        goto fail_close_device;
     }
 
     /* now we gotta need this */
     printf("Recovery Mode Environment:\n");
+    char *value = NULL;
+
+    /* reporting to use in what environment we are in */
+    err = irecv_getenv(client, "build-version", &value);
+    if(err == IRECV_E_SUCCESS)
+    {
+        printf("eBoot build-version=%s\n", value);
+        free(value);
+    }
+    else
+    {
+        fprintf(stderr, "ERROR: couldn't get build-version env: %s\n", irecv_strerror(err));
+        goto fail_close_device;
+    }
+
+    value = NULL;
+    err = irecv_getenv(client, "build-style", &value);
+    if(err == IRECV_E_SUCCESS)
+    {
+        printf("eBoot build-style=%s\n", value);
+        free(value);
+    }
+    else
+    {
+        fprintf(stderr, "ERROR: couldn't get build-style env: %s\n", irecv_strerror(err));
+        goto fail_close_device;
+    }
 
     irecv_close(client);
+    zip_close(epsw);
     return 0;
 
+fail_close_device:
+    irecv_close(client);
 fail:
     zip_close(epsw);
     return 1;
