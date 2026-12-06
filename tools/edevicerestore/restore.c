@@ -88,3 +88,38 @@ libusb_device_handle *edr_wait_on_restore(libusb_context *ctx)
 
     return NULL;
 }
+
+int edr_restore_send(libusb_device_handle *client,
+                     const void *data,
+                     int size)
+{
+    int transferred = 0;
+
+    int err = libusb_bulk_transfer(client, EDR_RESTORE_OUT, (unsigned char *)data, size, &transferred, EDR_USB_TIMEOUT);
+    if(err != LIBUSB_SUCCESS)
+    {
+        return err;
+    }
+
+    if(transferred != size)
+    {
+        return LIBUSB_ERROR_IO;
+    }
+
+    return LIBUSB_SUCCESS;
+}
+
+int edr_restore_send_command(libusb_device_handle *client,
+                             const char *command)
+{
+    /* hewwo restored~~ >W< */
+    char buffer[1024];
+    int size = snprintf(buffer, sizeof(buffer), "%s\n", command);
+    if(size < 0 || (size_t)size >= sizeof(buffer))
+    {
+        return LIBUSB_ERROR_INVALID_PARAM;
+    }
+    return edr_restore_send(client, buffer, size);
+}
+
+

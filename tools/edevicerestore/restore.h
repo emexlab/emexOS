@@ -28,5 +28,6 @@
 #include "epsw.h"
 
 libusb_device_handle *edr_wait_on_restore(libusb_context *ctx);
+int edr_restore_send(libusb_device_handle *client, const void *data, int size);
 
 #endif /* EDEVICRESTORE_RESTORE_H */
