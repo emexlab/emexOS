@@ -170,6 +170,20 @@ int main(int argc, char *argv[])
     /**
      * Recovery Mode -> Restore Mode
      **/
+    err = edr_upload_epsw_component(client, epsw, manifest, "RestoreBootManifest");
+    if(err != IRECV_E_SUCCESS)
+    {
+        fprintf(stderr, "ERROR: failed sending RestoreBootManifest to device: %s\n", irecv_strerror(err));
+        goto fail_close_device;
+    }
+
+    err = irecv_send_command(client, "boot-manifest");
+    if(err != IRECV_E_SUCCESS)
+    {
+        fprintf(stderr, "ERROR: couldn't send command: %s\n", irecv_strerror(err));
+        goto fail_close_device;
+    }
+    
     err = edr_upload_epsw_component(client, epsw, manifest, "RestoreLogo");
     if(err != IRECV_E_SUCCESS)
     {
