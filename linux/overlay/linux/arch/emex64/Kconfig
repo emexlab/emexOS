@@ -121,6 +121,11 @@ config EMEX64_USB
 	depends on USB
 	default y
 
+config EMEX64_UDC
+	bool "emex64 USB device controller"
+	depends on USB_GADGET=y
+	default y
+
 config EMEX64_FB
 	bool "The firmware's framebuffer"
 	depends on FB

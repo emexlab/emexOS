@@ -12,3 +12,5 @@ obj-$(CONFIG_EMEX64_NET) += net.o
 obj-$(CONFIG_EMEX64_SOUND) += snd.o
 obj-$(CONFIG_EMEX64_VIRTIO) += virtio.o
 obj-$(CONFIG_EMEX64_EFIVARS) += efivars.o
+obj-$(CONFIG_EMEX64_UDC) += udc.o
+obj-y += img4.o
