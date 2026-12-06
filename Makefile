@@ -22,8 +22,8 @@ NVRAM_TOOL := Build/nvram
 
 EDEVICERESTORE_TOOL := Build/edevicerestore
 EDEVICERESTORE_SRC := tools/edevicerestore/*.c
-EDEVICERESTORE_CFLAGS := $(shell pkg-config --cflags libzip libplist-2.0 libcrypto)
-EDEVICERESTORE_LIBS := $(shell pkg-config --libs libzip libplist-2.0 libcrypto)
+EDEVICERESTORE_CFLAGS := $(shell pkg-config --cflags libzip libplist-2.0 libcrypto libusb-1.0)
+EDEVICERESTORE_LIBS := $(shell pkg-config --libs libzip libplist-2.0 libcrypto libusb-1.0)
 
 IRECOVERY := $(PROJECT_ROOT)/Build/irecovery
 IRECOVERY_CFLAGS := -I$(IRECOVERY)/include
@@ -75,8 +75,8 @@ eboot: $(KERNELCACHE_IM4P)
 $(NVRAM_TOOL): tools/nvram/main.c $(EBOOT)/src/nvram.c | Build
 	cc -O2 -Wall -I$(EBOOT)/include -o $@ tools/nvram/main.c $(EBOOT)/src/nvram.c
 
-$(EDEVICERESTORE_TOOL): tools/edevicerestore/main.c | Build
-	cc -O2 -Wall $(IRECOVERY_CFLAGS) -o $@ tools/edevicerestore/main.c $(IRECOVERY_LDFLAGS) $(EDEVICERESTORE_CFLAGS) $(EDEVICERESTORE_LIBS)
+$(EDEVICERESTORE_TOOL): tools/edevicerestore/*.c | Build
+	cc -O2 -Wall $(IRECOVERY_CFLAGS) -o $@ tools/edevicerestore/*.c $(IRECOVERY_LDFLAGS) $(EDEVICERESTORE_CFLAGS) $(EDEVICERESTORE_LIBS)
 
 $(EMEX64_LLVM)/clang:
 	$(EMEXTOOLCHAIN)/llvm/build.sh
