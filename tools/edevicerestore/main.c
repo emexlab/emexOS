@@ -179,9 +179,15 @@ static unsigned char *edr_epsw_extract_file(zip_t *epsw,
     return buffer;
 }
 
-int main(void)
+int main(int argc, char *argv[])
 {
     const char *epsw_path = NULL;
+
+    if(argc < 2)
+    {
+        fprintf(stderr, "Usage: %s <epsw archive path>\n", argv[0]);
+        return 1;
+    }
 
     /**
      * Looking for device
@@ -191,7 +197,7 @@ int main(void)
     if(info == NULL)
     {
         fprintf(stderr, "ERROR: couldn't connect to the device\n");
-        return -1;
+        return 1;
     }
 
     /* checking mode */
@@ -199,13 +205,13 @@ int main(void)
     if(irecv_get_mode(client, &mode) != IRECV_E_SUCCESS)
     {
         fprintf(stderr, "ERROR: couldn't get the mode the device is in\n");
-        return -1;
+        return 1;
     }
 
     if(mode != IRECV_K_DFU_MODE)
     {
         fprintf(stderr, "ERROR: your device is not in DFU mode, please reboot it into DFU mode\n");
-        return -1;
+        return 1;
     }
 
     /* okay guys here it is */
@@ -223,15 +229,15 @@ int main(void)
     if(err != IRECV_E_SUCCESS)
     {
         fprintf(stderr, "ERROR: failed sending eBSS to device: %s\n", irecv_strerror(err));
-        return -1;
+        return 1;
     }
 
     irecv_close(client);
-    info = edr_wait_on_client(&client, 0);
+    info = edr_wait_on_client(&client, info->ecid);
     if(info == NULL)
     {
         fprintf(stderr, "ERROR: couldn't connect to the device\n");
-        return -1;
+        return 1;
     }
 
     printf("Sending eBEC...\n");
@@ -239,8 +245,24 @@ int main(void)
     if(err != IRECV_E_SUCCESS)
     {
         fprintf(stderr, "ERROR: failed sending eBEC to device: %s\n", irecv_strerror(err));
-        return -1;
+        return 1;
     }
+
+    /* checking if device sits in Recovery Mode */
+    if(irecv_get_mode(client, &mode) != IRECV_E_SUCCESS)
+    {
+        fprintf(stderr, "ERROR: couldn't get the mode the device is in\n");
+        return 1;
+    }
+
+    if(mode >= IRECV_K_RECOVERY_MODE_1 &&
+       mode <= IRECV_K_RECOVERY_MODE_4)
+    {
+        fprintf(stderr, "ERROR: your device is not in Recovery mode, please reboot it into DFU mode and try again\n");
+        return 1;
+    }
+
+    printf("Recovery Mode Environment:\n");
 
     irecv_close(client);
     return 0;
