@@ -367,10 +367,11 @@ int edr_restore_send_payload(libusb_device_handle *client,
 int edr_restore_upload_epsw_component(libusb_device_handle *client,
                                       zip_t *epsw,
                                       plist_t manifest,
+                                      const edr_tss_t *tss,
                                       const char *component)
 {
     size_t size = 0;
-    unsigned char *payload = edr_epsw_extract_component(epsw, manifest, component, &size);
+    unsigned char *payload = edr_tss_personalize(tss, epsw, manifest, component, &size);
     if(payload == NULL)
     {
         fprintf(stderr, "ERROR: couldn't extract %s\n", component);
@@ -529,14 +530,12 @@ int edr_restore_send_payload_data(libusb_device_handle *client,
 
 int edr_restore_upload_system(libusb_device_handle *client,
                               zip_t *epsw,
-                              plist_t manifest)
+                              plist_t manifest,
+                              const edr_tss_t *tss)
 {
     size_t size = 0;
 
-    unsigned char *payload = edr_epsw_extract_component(
-        epsw, manifest, "System", &size
-    );
-
+    unsigned char *payload = edr_tss_personalize(tss, epsw, manifest, "System", &size);
     if(payload == NULL)
     {
         fprintf(stderr, "ERROR: couldn't extract System\n");

@@ -34,6 +34,7 @@
 #include "recovery.h"
 #include "restore.h"
 #include "log.h"
+#include "tss.h"
 
 enum: uint8_t {
     RM_COM, /* component */
@@ -119,6 +120,17 @@ int main(int argc, char *argv[])
         goto fail;
     }
 
+    /* tatsu signing service simulation */
+    edr_tss_t tss = {0};
+
+    uint64_t manifest_version = 0;
+    plist_get_uint_val(plist_dict_get_item(manifest, "ManifestVersion"), &manifest_version);
+    if(manifest_version != 2)
+    {
+        edr_log(EDR_LOG_ERROR, "Unsupported EPSW manifest version");
+        goto fail;
+    }
+
     /**
      * Looking for device
      **/
@@ -164,10 +176,42 @@ int main(int argc, char *argv[])
         edr_log(EDR_LOG_WARNING, "Failed to get ApNonce");
     }
 
+    if(!info->ap_nonce || info->ap_nonce_size != 32)
+    {
+        edr_log(EDR_LOG_ERROR, "Invalid ApNonce");
+        goto fail_close_device;
+    }
+
+    uint8_t ap_nonce[32];
+    memcpy(ap_nonce, info->ap_nonce, sizeof(ap_nonce));
+
+    /*
+     * going to ur door step and taking the key
+     * from beneath your carpet >;3
+     */
+    const char *home = getenv("HOME");
+    if(!home)
+    {
+        goto fail_close_device;
+    }
+
+    char keys[4096];
+    int length = snprintf(keys, sizeof(keys), "%s/.emexlabs/img4", home);
+    if(length < 0 || (size_t)length >= sizeof(keys))
+    {
+        goto fail_close_device;
+    }
+
+    edr_log(EDR_LOG_INFO, "Requesting TSS authorization...");
+    if(edr_tss_request(&tss, epsw, manifest, info->ecid, ap_nonce, "eBoot/Build/tools/img4", keys) != 0)
+    {
+        goto fail_close_device;
+    }
+
     /**
      * SecureROM -> Recovery Mode
      **/
-    irecv_error_t err = edr_upload_epsw_component(client, epsw, manifest, "eBSS");
+    irecv_error_t err = edr_upload_epsw_component(client, epsw, manifest, &tss, "eBSS");
     if(err != IRECV_E_SUCCESS)
     {
         edr_log(EDR_LOG_ERROR, "failed sending eBSS to device: %s", irecv_strerror(err));
@@ -182,7 +226,7 @@ int main(int argc, char *argv[])
         goto fail;
     }
 
-    err = edr_upload_epsw_component(client, epsw, manifest, "eBEC");
+    err = edr_upload_epsw_component(client, epsw, manifest, &tss, "eBEC");
     if(err != IRECV_E_SUCCESS)
     {
         edr_log(EDR_LOG_ERROR, "failed sending eBEC to device: %s", irecv_strerror(err));
@@ -250,7 +294,7 @@ int main(int argc, char *argv[])
     {
         if(recovery_mode_steps[i].type == RM_COM)
         {
-            err = edr_upload_epsw_component(client, epsw, manifest, recovery_mode_steps[i].payload);
+            err = edr_upload_epsw_component(client, epsw, manifest, &tss, recovery_mode_steps[i].payload);
             if(err != IRECV_E_SUCCESS)
             {
                 edr_log(EDR_LOG_ERROR, "failed sending component '%s' to device: %s", recovery_mode_steps[i].payload, irecv_strerror(err));
@@ -292,7 +336,7 @@ int main(int argc, char *argv[])
     {
         if(restore_mode_steps[i].type == RM_COM)
         {
-            int err = edr_restore_upload_epsw_component(restore_client, epsw, manifest, restore_mode_steps[i].payload);
+            int err = edr_restore_upload_epsw_component(restore_client, epsw, manifest, &tss, restore_mode_steps[i].payload);
             if(err != LIBUSB_SUCCESS)
             {
                 fprintf(stderr, "ERROR: failed sending component '%s' to device: %s\n", restore_mode_steps[i].payload, libusb_error_name(err));
@@ -309,7 +353,7 @@ int main(int argc, char *argv[])
         }
         else if(restore_mode_steps[i].type == RM_SUP)
         {
-            if(edr_restore_upload_system(restore_client, epsw, manifest) != 0)
+            if(edr_restore_upload_system(restore_client, epsw, manifest, &tss) != 0)
             {
                 fprintf(stderr, "ERROR: failed sending system\n");
                 goto fail_close_restore;

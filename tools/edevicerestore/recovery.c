@@ -107,10 +107,11 @@ irecv_error_t edr_upload_img4_payload(irecv_client_t client,
 irecv_error_t edr_upload_epsw_component(irecv_client_t client,
                                         zip_t *epsw,
                                         plist_t manifest,
+                                        const edr_tss_t *tss,
                                         const char *component)
 {
     size_t size = 0;
-    unsigned char *payload = edr_epsw_extract_component(epsw, manifest, component, &size);
+    unsigned char *payload = edr_tss_personalize(tss, epsw, manifest, component, &size);
     if(payload == NULL)
     {
         return IRECV_E_UNKNOWN_ERROR;

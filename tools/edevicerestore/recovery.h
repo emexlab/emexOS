@@ -26,11 +26,12 @@
 #include <stdint.h>
 #include <libirecovery.h>
 #include "epsw.h"
+#include "tss.h"
 
 typedef uint64_t edevice_ecid_t;
 
 const struct irecv_device_info *edr_wait_on_client(irecv_client_t *client, edevice_ecid_t ecid);
 irecv_error_t edr_upload_img4_payload(irecv_client_t client, const char *img4_path);
-irecv_error_t edr_upload_epsw_component(irecv_client_t client, zip_t *epsw, plist_t manifest, const char *component);
+irecv_error_t edr_upload_epsw_component(irecv_client_t client, zip_t *epsw, plist_t manifest, const edr_tss_t *tss, const char *component);
 
 #endif /* EDEVICRESTORE_RECOVERY_H */
