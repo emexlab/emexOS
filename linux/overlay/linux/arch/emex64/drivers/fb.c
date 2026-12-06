@@ -5,8 +5,22 @@
 #include <linux/io.h>
 #include <linux/memblock.h>
 #include <linux/string.h>
+#include <linux/console.h>
+#include <linux/device.h>
+#include <asm/bootinfo.h>
 #include <asm/emex64.h>
 #include <asm/setup.h>
+
+static bool bootlogo_held = false;
+static bool bootlogo_requested = false;
+
+static int __init bootlogo_param(char *arg)
+{
+    bootlogo_requested = true;
+    return 0;
+}
+
+early_param("bootlogo", bootlogo_param);
 
 #define GPU_SCAN_CTRL		0x200
 #define GPU_SCAN_BASE		0x208
@@ -245,6 +259,10 @@ static int emex64fb_pan_display(struct fb_var_screeninfo *var, struct fb_info *i
 	{
 		return -EINVAL;
 	}
+	if(bootlogo_held)
+	{
+    	return 0;
+	}
 	emex64_write(fb_gpu + GPU_SCAN_BASE, fb_phys + (phys_addr_t)var->yoffset * info->fix.line_length);
 	return 0;
 }
@@ -298,6 +316,11 @@ static int emex64fb_set_par(struct fb_info *info)
 	info->fix.visual = indexed ? FB_VISUAL_PSEUDOCOLOR : FB_VISUAL_TRUECOLOR;
 	info->fix.line_length = indexed ? info->var.xres : info->var.xres * 4;
 
+	if(bootlogo_held)
+	{
+    	return 0;
+	}
+
 	emex64_write(gpu + GPU_SCAN_CTRL, 0);
 	emex64_write(gpu + GPU_SCAN_BASE, fb_phys + (phys_addr_t)info->var.yoffset * info->fix.line_length);
 	emex64_write(gpu + GPU_SCAN_WIDTH, info->var.xres);
@@ -321,6 +344,9 @@ static const struct fb_ops emex64fb_ops = {
 	__FB_DEFAULT_IOMEM_OPS_MMAP,
 };
 
+static ssize_t release_logo_store(struct device *dev, struct device_attribute *attr, const char *buf, size_t count);
+static DEVICE_ATTR_WO(release_logo);
+
 static int __init emex64_fb_init(void)
 {
 	struct emex64_board *b = &emex64_board;
@@ -342,17 +368,27 @@ static int __init emex64_fb_init(void)
 
 	fb_pixels = __va(fb_phys);
 	memset(fb_pixels, 0, fb_size);
-	emex64_write(gpu + GPU_SCAN_CTRL, 0);
-	emex64_write(gpu + GPU_SCAN_BASE, fb_phys);
-	emex64_write(gpu + GPU_SCAN_WIDTH, b->fb_width);
-	emex64_write(gpu + GPU_SCAN_HEIGHT, b->fb_height);
-	emex64_write(gpu + GPU_SCAN_STRIDE, b->fb_width * 4);
-	emex64_write(gpu + GPU_SCAN_FORMAT, GPU_FORMAT_XRGB8888);
-	emex64_write(gpu + GPU_SCAN_CTRL, 1);
-	if(emex64_read(gpu + GPU_SCAN_STATUS) != 1)
+
+	bootlogo_held = bootlogo_requested && !b->efi_system_table &&
+    emex64_boot_info[BI_MAGIC] == E64BOOT_INFO_MAGIC &&
+    emex64_boot_info[BI_VERSION] >= 3 &&
+    emex64_boot_info[BI_FB_FORMAT] == GPU_FORMAT_I8;
+
+	if(!bootlogo_held)
 	{
-		pr_err("emex64-fb: the scanout refused %lux%lu XRGB8888\n", b->fb_width, b->fb_height);
-		return -EIO;
+    	emex64_write(gpu + GPU_SCAN_CTRL, 0);
+    	emex64_write(gpu + GPU_SCAN_BASE, fb_phys);
+    	emex64_write(gpu + GPU_SCAN_WIDTH, b->fb_width);
+    	emex64_write(gpu + GPU_SCAN_HEIGHT, b->fb_height);
+    	emex64_write(gpu + GPU_SCAN_STRIDE, b->fb_width * 4);
+    	emex64_write(gpu + GPU_SCAN_FORMAT, GPU_FORMAT_XRGB8888);
+    	emex64_write(gpu + GPU_SCAN_CTRL, 1);
+
+    	if(emex64_read(gpu + GPU_SCAN_STATUS) != 1)
+    	{
+        	pr_err("emex64-fb: the scanout refused %lux%lu XRGB8888\n", b->fb_width, b->fb_height);
+        	return -EIO;
+    	}
 	}
 
 	info = framebuffer_alloc(0, NULL);
@@ -403,8 +439,41 @@ static int __init emex64_fb_init(void)
 		return ret;
 	}
 
+	ret = device_create_file(info->dev, &dev_attr_release_logo);
+	if(ret)
+	{
+    	bootlogo_held = false;
+    	emex64fb_set_par(info);
+    	pr_warn("emex64-fb: could not create logo release interface\n");
+	}
+
 	pr_info("emex64-fb: %lux%lu XRGB8888 at %pa%s\n", b->fb_width, b->fb_height, &fb_phys, fb_lines > b->fb_height ? ", panning" : "");
 	return 0;
+}
+
+static ssize_t release_logo_store(struct device *dev,
+                                 struct device_attribute *attr,
+                                 const char *buf, size_t count)
+{
+    struct fb_info *info = dev_get_drvdata(dev);
+    int ret = 0;
+
+    if(!sysfs_streq(buf, "1"))
+	{
+        return -EINVAL;
+	}
+
+    console_lock();
+
+    if(bootlogo_held)
+    {
+        bootlogo_held = false;
+        ret = emex64fb_set_par(info);
+    }
+
+    console_unlock();
+
+    return ret ? ret : count;
 }
 
 device_initcall(emex64_fb_init);
