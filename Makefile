@@ -102,6 +102,16 @@ Build/linux.img4:
 Build/irecovery/bin/irecovery:
 	sh tools/irecovery/build.sh
 
+# recovery
+
+run-recovery-verbose: all $(NVRAM_TOOL) Build/irecovery/bin/irecovery
+	$(NVRAM_TOOL) -f "$(NVRAM)" boot-args=-v
+	sh ./bootr.sh
+
+run-recovery: all $(NVRAM_TOOL) Build/irecovery/bin/irecovery
+	$(NVRAM_TOOL) -f "$(NVRAM)" boot-args=
+	sh ./bootr.sh
+
 # linux
 
 run-dfu-linux-verbose: all $(NVRAM_TOOL) Build/irecovery/bin/irecovery Build/linux.img4
