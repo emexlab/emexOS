@@ -45,7 +45,7 @@ package_epsw() {
     echo "== creating EPSW restore archive"
     python3 "$HERE/../tools/epsw/generate.py" \
         --os linux \
-        --product "Shira Linux"
+        --product "Shira"
 }
 
 if [ "${1:-}" = "--epsw-only" ]; then
@@ -67,7 +67,7 @@ package_recovery() {
     "$EMEX64_LLVM/llvm-strip" --strip-debug -o "$PLD_OUT/bin/linux.elf" "$BUILD/linux/vmlinux"
 
     # pack Linux payloads
-    "$IMG4" pack rkrn "Shira Linux $LINUX_VERSION$LINUX_LOCALVERSION-lts Recovery Kernelcache" "$PLD_OUT/bin/linux.elf" "$PLD_OUT/im4p/linux.im4p"
+    "$IMG4" pack rkrn "Shira $LINUX_VERSION$LINUX_LOCALVERSION-lts Recovery Kernelcache" "$PLD_OUT/bin/linux.elf" "$PLD_OUT/im4p/linux.im4p"
 
     # import firmware payloads
     for name in ebss ebec emexlogo; do
@@ -326,7 +326,7 @@ for name in sorted(files):
     if not version_file.is_file():
         raise SystemExit('missing package version: ' + name)
     register(name, version_file.read_text().strip(), files[name],
-             name + ' (Shira Linux factory package)')
+             name + ' (Shira factory package)')
 
 release = release_file.read_text().strip()
 module_root = stage / 'usr/lib/modules' / release
@@ -338,7 +338,7 @@ if module_root.is_dir():
             if key not in claimed:
                 kernel_paths.add(key)
 register('linux-image-' + release, version_kernel, kernel_paths,
-         'Authenticated Shira Linux kernel (IMG4)', 'linux-image')
+         'Authenticated Shira kernel (IMG4)', 'linux-image')
 (db / 'status').write_text('\n\n'.join(records) + '\n\n')
 print(f'== registered {len(records)} installed dpkg packages')
 missing = selected - files.keys()
@@ -355,8 +355,8 @@ PY_DPKG
 
     mv "$image" "$PLD_OUT/bin/System.ext4"
     echo '== signing installed Linux payloads'
-    "$IMG4" pack krnl "Shira Linux $LINUX_VERSION Kernelcache" "$PLD_OUT/bin/kernelcache.elf" "$PLD_OUT/im4p/kernelcache.im4p"
-    "$IMG4" pack syst "Shira Linux System" "$PLD_OUT/bin/System.ext4" "$PLD_OUT/im4p/System.im4p"
+    "$IMG4" pack krnl "Shira $LINUX_VERSION Kernelcache" "$PLD_OUT/bin/kernelcache.elf" "$PLD_OUT/im4p/kernelcache.im4p"
+    "$IMG4" pack syst "Shira System" "$PLD_OUT/bin/System.ext4" "$PLD_OUT/im4p/System.im4p"
     for name in llb eboot emexlogo; do
         cp "$EBOOT/im4p/$name.im4p" "$PLD_OUT/im4p/$name.im4p"
     done
