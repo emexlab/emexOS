@@ -39,11 +39,6 @@
 #include <asm/setup.h>
 #include <asm/pgtable.h>
 
-#define RESTORE_FRAME_MS    16U
-#define RESTORE_BUFFER_MS  180U
-#define RESTORE_EASE_MS    100U
-#define RESTORE_MAX_RATE   300U
-
 struct e64_boot_info emex64_boot_info __section(".data") = { 0 };
 struct eboot_info emex64_eboot_info __section(".data") = { 0 };
 struct emex64_board emex64_board;
@@ -462,6 +457,42 @@ static phys_addr_t eboot_background_pa __initdata;
 static DEFINE_RAW_SPINLOCK(eboot_screen_lock);
 static bool restore_ui_active;
 static bool restore_ui_requested;
+static unsigned int restore_ui_scale = 1;
+static bool restore_macos_reference;
+
+static int __init restore_style_param(char *arg)
+{
+    if(!arg)
+    {
+        return -EINVAL;
+    }
+    if(!strcmp(arg, "macos"))
+    {
+        restore_macos_reference = true;
+    }
+    else if(!strcmp(arg, "recovery"))
+    {
+        restore_macos_reference = false;
+    }
+    else
+    {
+        return -EINVAL;
+    }
+    return 0;
+}
+early_param("restore_style", restore_style_param);
+
+static int __init restore_scale_param(char *arg)
+{
+    unsigned int scale;
+    if(!arg || kstrtouint(arg, 10, &scale) || scale < 1 || scale > 4)
+    {
+        return -EINVAL;
+    }
+    restore_ui_scale = scale;
+    return 0;
+}
+early_param("fb_scale", restore_scale_param);
 
 static int __init restore_ui_param(char *arg)
 {
@@ -485,7 +516,20 @@ static bool eboot_color_pixel[256];
 static bool eboot_colors_ready;
 
 #define RESTORE_GRAY_LEVELS 65U
-#define RESTORE_TRACK_LUMA 0x55U
+#define RESTORE_TRACK_LUMA  0x45U
+#define RESTORE_BAR_WIDTH   234UL
+#define RESTORE_BAR_HEIGHT  6UL
+
+static unsigned int restore_track_luma(void)
+{
+    return restore_macos_reference ? 38U : RESTORE_TRACK_LUMA;
+}
+
+static unsigned int restore_fill_luma(void)
+{
+    return restore_macos_reference ? 204U : 255U;
+}
+
 static u8 restore_gray_index[RESTORE_GRAY_LEVELS];
 static unsigned int restore_gray_count;
 static u8 restore_luma_index[256];
@@ -1066,7 +1110,7 @@ static int __init eboot_palette_init(void)
         for(unsigned int v = 0; v < 256; v++)
         {
             unsigned int best = 256, index = 0;
-            unsigned int delta = v > RESTORE_TRACK_LUMA ? v - RESTORE_TRACK_LUMA : RESTORE_TRACK_LUMA - v;
+            unsigned int delta = v > 0x55U ? v - 0x55U : 0x55U - v;
             best = delta;
             index = eboot_ansi_index[8];
             for(unsigned int i = 0; i < restore_gray_count; i++)
@@ -1116,11 +1160,11 @@ static u8 restore_capsule_pixel(unsigned long x, unsigned long y, long track_wid
     {
         if(fill_width >= height && px + 256 <= fill_width - radius)
         {
-            return restore_luma_index[255];
+            return restore_luma_index[restore_fill_luma()];
         }
         if(px >= fill_width)
         {
-            return restore_luma_index[RESTORE_TRACK_LUMA];
+            return restore_luma_index[restore_track_luma()];
         }
     }
 
@@ -1137,16 +1181,21 @@ static u8 restore_capsule_pixel(unsigned long x, unsigned long y, long track_wid
             }
             if(restore_capsule_contains(sample_x, sample_y, fill_width, height))
             {
-                sum += 255;
+                sum += restore_fill_luma();
             }
             else
             {
-                sum += RESTORE_TRACK_LUMA;
+                sum += restore_track_luma();
             }
         }
     }
     return restore_luma_index[(sum + 32) / 64];
 }
+
+#define RESTORE_FRAME_MS    16U
+#define RESTORE_BUFFER_MS   180U
+#define RESTORE_EASE_MS     100U
+#define RESTORE_MAX_RATE    300U
 
 static unsigned long restore_bar_x, restore_bar_y;
 static unsigned long restore_bar_w, restore_bar_h;
@@ -1158,15 +1207,26 @@ static ktime_t restore_last_frame;
 static void restore_progress_frame(struct work_struct *work);
 static DECLARE_DELAYED_WORK(restore_progress_work, restore_progress_frame);
 
-static void restore_draw_bar(long fill)
+static void restore_draw_bar(long fill, long previous)
 {
     long track_width = restore_bar_w * 256;
     long height = restore_bar_h * 256;
+    unsigned long first = 0, end = restore_bar_w;
+
+    if(previous >= 0)
+    {
+        if(previous == fill)
+        {
+            return;
+        }
+        first = max_t(long, 0, min(previous, fill) - height) / 256;
+        end = min_t(unsigned long, restore_bar_w, (max(previous, fill) + 255) / 256);
+    }
 
     for(unsigned long y = 0; y < restore_bar_h; y++)
     {
         volatile u8 *row = eboot_screen.fb + (restore_bar_y + y) * eboot_screen.stride + restore_bar_x;
-        for(unsigned long x = 0; x < restore_bar_w; x++)
+        for(unsigned long x = first; x < end; x++)
         {
             row[x] = restore_capsule_pixel(x, y, track_width, fill, height);
         }
@@ -1177,7 +1237,7 @@ static void restore_progress_frame(struct work_struct *work)
 {
     unsigned long flags;
     ktime_t now;
-    long remaining, step, max_step;
+    long remaining, step, max_step, previous;
     u32 elapsed;
 
     raw_spin_lock_irqsave(&eboot_screen_lock, flags);
@@ -1195,7 +1255,6 @@ static void restore_progress_frame(struct work_struct *work)
     now = ktime_get();
     elapsed = (u32)clamp_t(s64, ktime_ms_delta(now, restore_last_frame), 1, 100);
     restore_last_frame = now;
-
     max_step = max_t(long, 1, (long)((u64)restore_bar_w * 256 * RESTORE_MAX_RATE * elapsed / 1000000ULL));
     remaining = restore_target_fill - restore_buffered_fill;
     if(remaining > 0)
@@ -1208,8 +1267,9 @@ static void restore_progress_frame(struct work_struct *work)
     if(remaining > 0)
     {
         step = (remaining <= 64 && restore_buffered_fill == restore_target_fill) ? remaining : max_t(long, 1, remaining * elapsed / (RESTORE_EASE_MS + elapsed));
+        previous = restore_displayed_fill;
         restore_displayed_fill += min(step, max_step);
-        restore_draw_bar(restore_displayed_fill);
+        restore_draw_bar(restore_displayed_fill, previous);
     }
 
     if(restore_displayed_fill < restore_target_fill)
@@ -1226,7 +1286,7 @@ static ssize_t restore_progress_write(struct file *file, const char __user *buf,
     u32 progress;
     unsigned long flags, w, h, x0, y0, bw, bh;
     unsigned long left, right, top, bottom;
-    unsigned long logo_w, logo_h;
+    unsigned long logo_h;
     long target;
 
     if(len != sizeof(progress))
@@ -1277,14 +1337,30 @@ static ssize_t restore_progress_write(struct file *file, const char __user *buf,
             return -ENODEV;
         }
 
-        logo_w = right - left + 1;
         logo_h = bottom - top + 1;
 
-        bw = min(logo_w * 2, w);
-        bh = h >= 900 ? 5 : 4;
+        bw = RESTORE_BAR_WIDTH * restore_ui_scale;
+        bh = RESTORE_BAR_HEIGHT * restore_ui_scale;
+        if(bw > w)
+        {
+            raw_spin_unlock_irqrestore(&eboot_screen_lock, flags);
+            return -ENOSPC;
+        }
 
         x0 = (w - bw) / 2;
         y0 = bottom + 1 + logo_h / 2;
+        if(restore_macos_reference)
+        {
+            unsigned long center = (94 * h) / 100;
+            unsigned long offset = 34 * restore_ui_scale + bh / 2;
+
+            if(center < offset)
+            {
+                raw_spin_unlock_irqrestore(&eboot_screen_lock, flags);
+                return -ENOSPC;
+            }
+            y0 = center - offset;
+        }
         if(bw < 16 || y0 >= h || bh > h - y0)
         {
             raw_spin_unlock_irqrestore(&eboot_screen_lock, flags);
@@ -1304,7 +1380,7 @@ static ssize_t restore_progress_write(struct file *file, const char __user *buf,
         restore_buffered_fill = 0;
         restore_last_progress = 0;
         restore_ui_active = true;
-        restore_draw_bar(0);
+        restore_draw_bar(0, -1);
     }
 
     target = (restore_bar_w * 256 * progress) / 1000;
@@ -1314,7 +1390,7 @@ static ssize_t restore_progress_write(struct file *file, const char __user *buf,
         restore_displayed_fill = target;
         restore_target_fill = target;
         restore_buffered_fill = target;
-        restore_draw_bar(target);
+        restore_draw_bar(target, -1);
     }
     else
     {
