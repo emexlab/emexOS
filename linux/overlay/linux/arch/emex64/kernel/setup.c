@@ -27,6 +27,9 @@
 #include <linux/input.h>
 #include <linux/slab.h>
 #include <linux/io.h>
+#include <linux/jiffies.h>
+#include <linux/ktime.h>
+#include <linux/workqueue.h>
 #include <asm/bootinfo.h>
 #include <asm/ebootinfo.h>
 #include <asm/csr.h>
@@ -35,6 +38,11 @@
 #include <asm/sections.h>
 #include <asm/setup.h>
 #include <asm/pgtable.h>
+
+#define RESTORE_FRAME_MS    16U
+#define RESTORE_BUFFER_MS  180U
+#define RESTORE_EASE_MS    100U
+#define RESTORE_MAX_RATE   300U
 
 struct e64_boot_info emex64_boot_info __section(".data") = { 0 };
 struct eboot_info emex64_eboot_info __section(".data") = { 0 };
@@ -1140,14 +1148,86 @@ static u8 restore_capsule_pixel(unsigned long x, unsigned long y, long track_wid
     return restore_luma_index[(sum + 32) / 64];
 }
 
+static unsigned long restore_bar_x, restore_bar_y;
+static unsigned long restore_bar_w, restore_bar_h;
+static long restore_displayed_fill, restore_target_fill;
+static long restore_buffered_fill;
+static u32 restore_last_progress;
+static ktime_t restore_last_frame;
+
+static void restore_progress_frame(struct work_struct *work);
+static DECLARE_DELAYED_WORK(restore_progress_work, restore_progress_frame);
+
+static void restore_draw_bar(long fill)
+{
+    long track_width = restore_bar_w * 256;
+    long height = restore_bar_h * 256;
+
+    for(unsigned long y = 0; y < restore_bar_h; y++)
+    {
+        volatile u8 *row = eboot_screen.fb + (restore_bar_y + y) * eboot_screen.stride + restore_bar_x;
+        for(unsigned long x = 0; x < restore_bar_w; x++)
+        {
+            row[x] = restore_capsule_pixel(x, y, track_width, fill, height);
+        }
+    }
+}
+
+static void restore_progress_frame(struct work_struct *work)
+{
+    unsigned long flags;
+    ktime_t now;
+    long remaining, step, max_step;
+    u32 elapsed;
+
+    raw_spin_lock_irqsave(&eboot_screen_lock, flags);
+    if(!restore_ui_active)
+    {
+        goto out;
+    }
+
+    remaining = restore_target_fill - restore_displayed_fill;
+    if(remaining <= 0)
+    {
+        goto out;
+    }
+
+    now = ktime_get();
+    elapsed = (u32)clamp_t(s64, ktime_ms_delta(now, restore_last_frame), 1, 100);
+    restore_last_frame = now;
+
+    max_step = max_t(long, 1, (long)((u64)restore_bar_w * 256 * RESTORE_MAX_RATE * elapsed / 1000000ULL));
+    remaining = restore_target_fill - restore_buffered_fill;
+    if(remaining > 0)
+    {
+        step = remaining <= 64 ? remaining : max_t(long, 1, remaining * elapsed / (RESTORE_BUFFER_MS + elapsed));
+        restore_buffered_fill += step;
+    }
+
+    remaining = restore_buffered_fill - restore_displayed_fill;
+    if(remaining > 0)
+    {
+        step = (remaining <= 64 && restore_buffered_fill == restore_target_fill) ? remaining : max_t(long, 1, remaining * elapsed / (RESTORE_EASE_MS + elapsed));
+        restore_displayed_fill += min(step, max_step);
+        restore_draw_bar(restore_displayed_fill);
+    }
+
+    if(restore_displayed_fill < restore_target_fill)
+    {
+        schedule_delayed_work(&restore_progress_work, msecs_to_jiffies(RESTORE_FRAME_MS));
+    }
+
+out:
+    raw_spin_unlock_irqrestore(&eboot_screen_lock, flags);
+}
+
 static ssize_t restore_progress_write(struct file *file, const char __user *buf, size_t len, loff_t *pos)
 {
     u32 progress;
     unsigned long flags, w, h, x0, y0, bw, bh;
     unsigned long left, right, top, bottom;
     unsigned long logo_w, logo_h;
-    static unsigned long bar_x, bar_y, bar_w, bar_h;
-    long track_width, fill_width, height;
+    long target;
 
     if(len != sizeof(progress))
     {
@@ -1215,21 +1295,41 @@ static ssize_t restore_progress_write(struct file *file, const char __user *buf,
         {
             memcpy((u8 *)eboot_screen.fb + y * eboot_screen.stride, eboot_screen.background + y * w, w);
         }
-        bar_x = x0; bar_y = y0; bar_w = bw; bar_h = bh;
+        restore_bar_x = x0;
+        restore_bar_y = y0;
+        restore_bar_w = bw;
+        restore_bar_h = bh;
+        restore_displayed_fill = 0;
+        restore_target_fill = 0;
+        restore_buffered_fill = 0;
+        restore_last_progress = 0;
         restore_ui_active = true;
+        restore_draw_bar(0);
     }
-    track_width = bar_w * 256;
-    fill_width = (bar_w * 256 * progress) / 1000;
-    height = bar_h * 256;
 
-    for(unsigned long y = 0; y < bar_h; y++)
+    target = (restore_bar_w * 256 * progress) / 1000;
+
+    if(progress < restore_last_progress)
     {
-        volatile u8 *row = eboot_screen.fb + (bar_y + y) * eboot_screen.stride + bar_x;
-        for(unsigned long x = 0; x < bar_w; x++)
+        restore_displayed_fill = target;
+        restore_target_fill = target;
+        restore_buffered_fill = target;
+        restore_draw_bar(target);
+    }
+    else
+    {
+        if(restore_displayed_fill == restore_target_fill)
         {
-            row[x] = restore_capsule_pixel(x, y, track_width, fill_width, height);
+            restore_last_frame = ktime_get();
+        }
+
+        restore_target_fill = target;
+        if(restore_displayed_fill < restore_target_fill)
+        {
+            schedule_delayed_work(&restore_progress_work, msecs_to_jiffies(RESTORE_FRAME_MS));
         }
     }
+    restore_last_progress = progress;
 
     raw_spin_unlock_irqrestore(&eboot_screen_lock, flags);
     return sizeof(progress);
