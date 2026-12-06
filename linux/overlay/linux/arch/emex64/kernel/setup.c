@@ -1677,7 +1677,6 @@ void __init setup_arch(char **cmdline_p)
         memblock_reserve(b->fb_base, b->memory_size - b->fb_base);
     }
     emex64_initrd_reserve();
-    emex64_efi_init();
     min_low_pfn = 0;
     max_low_pfn = max_pfn = PFN_DOWN(memblock_end_of_DRAM());
     high_memory = __va(max_low_pfn << PAGE_SHIFT);

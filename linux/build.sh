@@ -133,9 +133,27 @@ build_system() (
         command -v "$tool" >/dev/null || { echo "error: missing $tool" >&2; exit 1; }
     done
     mkdir -p "$NORMAL" "$PLD_OUT/bin" "$PLD_OUT/im4p" "$PLD_OUT/im4m" "$PLD_OUT/img4/boot"
-    normal_make() {
-        HOSTCFLAGS="$KHOSTCFLAGS" $MAKE -C "$SRC/linux" O="$NORMAL" ARCH=emex64 LLVM="$EMEX64_LLVM/" CLANG_TARGET_FLAGS_emex64=emex64-linux-gnu HOSTCC="$HOSTCC" EXTRAVERSION="${LINUX_LOCALVERSION:-}" LOCALVERSION= "$@"
-    }
+    normal_make() (
+        unset PKG_CONFIG_SYSROOT_DIR
+        unset PKG_CONFIG_LIBDIR
+        unset PKG_CONFIG_PATH
+        unset CONFIG_SITE
+
+        if [ "$(uname -s)" = Darwin ]; then
+            OPENSSL_HOST=$(brew --prefix openssl@3)
+            export PKG_CONFIG_PATH="$OPENSSL_HOST/lib/pkgconfig"
+        fi
+
+        HOSTCFLAGS="$KHOSTCFLAGS" "$MAKE" \
+            -C "$SRC/linux" \
+            O="$NORMAL" \
+            ARCH=emex64 \
+            LLVM="$EMEX64_LLVM/" \
+            CLANG_TARGET_FLAGS_emex64=emex64-linux-gnu \
+            HOSTCC="$HOSTCC" \
+            EXTRAVERSION="${LINUX_LOCALVERSION:-}" \
+            LOCALVERSION= "$@"
+    )
     echo '== building installed Linux kernel'
     cp "$BUILD/linux/.config" "$NORMAL/.config"
     "$SRC/linux/scripts/config" --file "$NORMAL/.config" \
@@ -371,9 +389,27 @@ apply() {
     fi
 }
 
-kmake() {
-    HOSTCFLAGS="$KHOSTCFLAGS" $MAKE -C "$SRC/linux" O="$BUILD/linux" ARCH=emex64 LLVM="$EMEX64_LLVM/" CLANG_TARGET_FLAGS_emex64=emex64-linux-gnu HOSTCC="$HOSTCC" EXTRAVERSION="${LINUX_LOCALVERSION:-}" LOCALVERSION= "$@"
-}
+kmake() (
+    unset PKG_CONFIG_SYSROOT_DIR
+    unset PKG_CONFIG_LIBDIR
+    unset PKG_CONFIG_PATH
+    unset CONFIG_SITE
+
+    if [ "$(uname -s)" = Darwin ]; then
+        OPENSSL_HOST=$(brew --prefix openssl@3)
+        export PKG_CONFIG_PATH="$OPENSSL_HOST/lib/pkgconfig"
+    fi
+
+    HOSTCFLAGS="$KHOSTCFLAGS" "$MAKE" \
+        -C "$SRC/linux" \
+        O="$BUILD/linux" \
+        ARCH=emex64 \
+        LLVM="$EMEX64_LLVM/" \
+        CLANG_TARGET_FLAGS_emex64=emex64-linux-gnu \
+        HOSTCC="$HOSTCC" \
+        EXTRAVERSION="${LINUX_LOCALVERSION:-}" \
+        LOCALVERSION= "$@"
+)
 
 configure_recovery_kernel() {
     VTKEYMAP=$SRC/linux/drivers/tty/vt/defkeymap.c_shipped
