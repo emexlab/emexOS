@@ -276,6 +276,64 @@ static irecv_error_t edr_upload_epsw_component(irecv_client_t client,
     return err;
 }
 
+/* USB is horrible */
+static libusb_device_handle *edr_wait_on_restore(libusb_context *ctx)
+{
+    printf("Waiting for device to enter Restore mode...\n");
+
+    for(int count = 0; count < 120; count++)
+    {
+        libusb_device **devices = NULL;
+        ssize_t num = libusb_get_device_list(ctx, &devices);
+        if(num < 0)
+        {
+            sleep(1);
+            continue;
+        }
+
+        for(ssize_t i = 0; i < num; i++)
+        {
+            struct libusb_device_descriptor desc;
+            if(libusb_get_device_descriptor(devices[i], &desc) != 0)
+            {
+                continue;
+            }
+
+            if(desc.idVendor != 0xe640 || desc.idProduct != 0x0004)
+            {
+                continue;
+            }
+
+            libusb_device_handle *device = NULL;
+            if(libusb_open(devices[i], &device) != 0)
+            {
+                continue;
+            }
+
+            int err = libusb_set_configuration(device, 1);
+            if(err == 0)
+            {
+                err = libusb_claim_interface(device, 0);
+            }
+
+            if(err == 0)
+            {
+                libusb_free_device_list(devices, 1);
+                printf("Found device in Restore mode\n");
+                return device;
+            }
+
+            fprintf(stderr, "USB error: %s\n", libusb_error_name(err));
+            libusb_close(device);
+        }
+
+        libusb_free_device_list(devices, 1);
+        sleep(1);
+    }
+
+    return NULL;
+}
+
 int main(int argc, char *argv[])
 {
     const char *epsw_path = NULL;
@@ -466,7 +524,26 @@ int main(int argc, char *argv[])
         goto fail_close_device;
     }
 
+    /* and closing the libirecovery device */
     irecv_close(client);
+
+    /**
+     * The actual restore
+     **/
+    libusb_context *usb_ctx = NULL;
+    if(libusb_init(&usb_ctx) != 0)
+    {
+        goto fail;
+    }
+
+    libusb_device_handle *restore = edr_wait_on_restore(usb_ctx);
+    if(restore == NULL)
+    {
+        fprintf(stderr, "ERROR: Restore mode timeout\n");
+        libusb_exit(usb_ctx);
+        goto fail;
+    }
+
     zip_close(epsw);
     return 0;
 
