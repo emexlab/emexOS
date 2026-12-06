@@ -337,7 +337,6 @@ int main(int argc, char *argv[])
     /**
      * SecureROM -> Recovery Mode
      **/
-    printf("Sending eBSS...\n");
     irecv_error_t err = edr_upload_epsw_component(client, epsw, manifest, "eBSS");
     if(err != IRECV_E_SUCCESS)
     {
@@ -353,7 +352,6 @@ int main(int argc, char *argv[])
         goto fail;
     }
 
-    printf("Sending eBEC...\n");
     err = edr_upload_epsw_component(client, epsw, manifest, "eBEC");
     if(err != IRECV_E_SUCCESS)
     {
@@ -412,6 +410,10 @@ int main(int argc, char *argv[])
         fprintf(stderr, "ERROR: couldn't get build-style env: %s\n", irecv_strerror(err));
         goto fail_close_device;
     }
+
+    /**
+     * Recovery Mode -> Restore Mode
+     **/
 
     irecv_close(client);
     zip_close(epsw);
