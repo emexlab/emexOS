@@ -18,20 +18,20 @@ def main():
     p.add_argument('--build', default='1A1')
     p.add_argument('--device', default='EMEX64,1')
     p.add_argument('--os', choices=['linux', 'snu'], default='linux', help='Select matching boot signing group')
-    p.add_argument('--system', type=Path, help='Override signed Linux System.img4 payload (same boot manifest required)')
+    p.add_argument('--system', type=Path, help='Override signed Linux System.im4p payload (same boot manifest required)')
     p.add_argument('-o', '--output', type=Path)
     a = p.parse_args()
     root = a.root.resolve()
-    fw = root / 'eBoot/Build/img4'
-    rec = root / 'linux/Build/img4'
+    fw = root / 'eBoot/Build/im4p'
+    rec = root / 'linux/Build/im4p'
     if a.os == 'linux':
         fw = rec / 'boot'
-        kernel = fw / 'kernelcache.img4'
-        system = a.system or fw / 'System.img4'
+        kernel = fw / 'kernelcache.im4p'
+        system = a.system or fw / 'System.im4p'
     else:
         if a.system:
             p.error('--system is only supported for Linux')
-        kernel = root / 'Build/kernelcache.img4'
+        kernel = root / 'Build/kernelcache.im4p'
         system = None
     product_filename = a.product.replace(' ', '_')
 
@@ -41,29 +41,33 @@ def main():
 
     out = a.output or root / 'Build' / f'{product_filename}_{a.version}_{a.build}_Restore.epsw'
     components = [
-        ('eBSS', rec/'ebss.img4', 'Firmware/dfu/eBSS.img4', 'ebss', 'Restore'),
-        ('eBEC', rec/'ebec.img4', 'Firmware/dfu/eBEC.img4', 'ebec', 'Restore'),
-        ('LLB', fw/'llb.img4', 'Firmware/all_flash/llb.img4', 'illb', 'Boot'),
-        ('eBoot', fw/'eboot.img4', 'Firmware/all_flash/eboot.img4', 'ebot', 'Boot'),
-        ('BootLogo', fw/'emexlogo.img4', 'Firmware/all_flash/emexlogo.img4', 'logo', 'Boot'),
-        ('RestoreLogo', rec/'emexlogo.img4', 'Restore/emexlogo.img4', 'logo', 'Restore'),
-        ('RestoreRamDisk', rec/'ramdisk.img4', 'Restore/ramdisk.img4', 'rdsk', 'Restore'),
-        ('RestoreKernelCache', rec/'linux.img4', 'Restore/linux.img4', 'rkrn', 'Restore'),
-        ('KernelCache', kernel, 'kernelcache.img4', 'krnl', 'Boot'),
+        ('eBSS', rec/'ebss.im4p', 'Firmware/dfu/eBSS.im4p', 'ebss', 'Restore'),
+        ('eBEC', rec/'ebec.im4p', 'Firmware/dfu/eBEC.im4p', 'ebec', 'Restore'),
+        ('LLB', fw/'llb.im4p', 'Firmware/all_flash/llb.im4p', 'illb', 'Boot'),
+        ('eBoot', fw/'eboot.im4p', 'Firmware/all_flash/eboot.im4p', 'ebot', 'Boot'),
+        ('BootLogo', fw/'emexlogo.im4p', 'Firmware/all_flash/emexlogo.im4p', 'logo', 'Boot'),
+        ('RestoreLogo', rec/'emexlogo.im4p', 'Restore/emexlogo.im4p', 'logo', 'Restore'),
+        ('RestoreRamDisk', rec/'ramdisk.im4p', 'Restore/ramdisk.im4p', 'rdsk', 'Restore'),
+        ('RestoreKernelCache', rec/'linux.im4p', 'Restore/linux.im4p', 'rkrn', 'Restore'),
+        ('KernelCache', kernel, 'kernelcache.im4p', 'krnl', 'Boot'),
     ]
     if a.os == 'linux':
-        components.append(('RestoreBootManifest', rec/'boot-manifest.img4', 'Restore/boot-manifest.img4', 'bman', 'Restore'))
+        components.append(('RestoreBootManifest', rec/'boot-manifest.im4p', 'Restore/boot-manifest.im4p', 'bman', 'Restore'))
     if system:
-        components.append(('System', system, 'System.img4', 'syst', 'Boot'))
+        components.append(('System', system, 'System.im4p', 'syst', 'Boot'))
     missing = [str(src) for _, src, _, _, _ in components if not src.is_file() or src.stat().st_size == 0]
     if missing:
         p.error('missing or empty build artifacts:\n  ' + '\n  '.join(missing))
-    ecid = int((root/'eBoot/Build/ecid').read_text().strip(), 0)
-    if not 0 <= ecid < 2**64:
-        p.error('invalid ECID')
-    metadata = dict(ManifestVersion=1, ProductName=a.product, ProductVersion=a.version,
-                    ProductBuildVersion=a.build, SupportedProductTypes=[a.device],
-                    ECID=f'{ecid:016X}', SystemImageIncluded=bool(system), OperatingSystem=a.os)
+    metadata = dict(
+        ManifestVersion=2,
+        ProductName=a.product,
+        ProductVersion=a.version,
+        ProductBuildVersion=a.build,
+        SupportedProductTypes=[a.device],
+        SystemImageIncluded=bool(system),
+        OperatingSystem=a.os,
+        RequiresPersonalization=True
+    )
     manifest = dict(metadata, Manifest={})
     restore = dict(metadata, PartitionTable='GPT', Partitions=[
         dict(Name='Firmware', Size=64*1024**2, Filesystem='ext4'),
@@ -99,7 +103,7 @@ def main():
     print(f'Created {out}')
     if not system:
         print('Note: no system filesystem payload included; firmware/recovery archive only.')
-    print('Note: archive metadata and SHA256 checksums are not signatures; verify IMG4 authorization before use.')
+    print('Note: archive metadata and SHA256 checksums are not signatures; verify IM4P authorization before use.')
 
 if __name__ == '__main__':
     try:

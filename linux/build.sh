@@ -57,52 +57,28 @@ package_recovery() {
     PLD_OUT="$HERE/Build"
     EBOOT="$HERE/../eBoot/Build"
     IMG4="$EBOOT/tools/img4"
-    ECID=$(cat "$EBOOT/ecid")
-    KEYS="${IMG4_KEYS:-$HOME/.emexlabs/img4}"
+
     [ -s "$PLD_OUT/im4p/ramdisk.im4p" ] || {
         echo "error: missing ramdisk IM4P; run --ramdisk-only first" >&2
         exit 1
     }
-    mkdir -p "$PLD_OUT/bin" "$PLD_OUT/im4p" "$PLD_OUT/im4m" "$PLD_OUT/img4"
-    "$EMEX64_LLVM/llvm-strip" --strip-debug -o "$PLD_OUT/bin/linux.elf" "$BUILD/linux/vmlinux"
 
-    # pack Linux payloads
-    "$IMG4" pack rkrn "Shira $LINUX_VERSION$LINUX_LOCALVERSION-lts Recovery Kernelcache" "$PLD_OUT/bin/linux.elf" "$PLD_OUT/im4p/linux.im4p"
+    mkdir -p "$PLD_OUT/bin" "$PLD_OUT/im4p"
 
-    # import firmware payloads
+    "$EMEX64_LLVM/llvm-strip" --strip-debug \
+        -o "$PLD_OUT/bin/linux.elf" \
+        "$BUILD/linux/vmlinux"
+
+    echo "== packing recovery kernelcache"
+
+    "$IMG4" pack rkrn \
+        "Shira $LINUX_VERSION$LINUX_LOCALVERSION-lts Recovery Kernelcache" \
+        "$PLD_OUT/bin/linux.elf" \
+        "$PLD_OUT/im4p/linux.im4p"
+
     for name in ebss ebec emexlogo; do
         cp "$EBOOT/im4p/$name.im4p" \
            "$PLD_OUT/im4p/$name.im4p"
-    done
-
-    # the signed recovery group delegates authority to the exact boot IM4M
-    [ -s "$PLD_OUT/im4m/boot.im4m" ] || {
-        echo "error: missing boot.im4m; run --system-only first" >&2
-        exit 1
-    }
-    python3 - "$PLD_OUT/im4m/boot.im4m" "$PLD_OUT/bin/boot-manifest.digest" <<'PY_BMAN'
-import hashlib, pathlib, sys
-src, dst = map(pathlib.Path, sys.argv[1:])
-dst.write_bytes(hashlib.shake_256(src.read_bytes()).digest(64))
-PY_BMAN
-    "$IMG4" pack bman "Authorized Installed Boot Manifest" \
-        "$PLD_OUT/bin/boot-manifest.digest" "$PLD_OUT/im4p/boot-manifest.im4p"
-
-    # generate a unique restore manifest
-    "$IMG4" --ecid "$ECID" manifest "$KEYS" \
-        "$PLD_OUT/im4m/restore.im4m" \
-        "$PLD_OUT/im4p/ebss.im4p" \
-        "$PLD_OUT/im4p/ebec.im4p" \
-        "$PLD_OUT/im4p/emexlogo.im4p" \
-        "$PLD_OUT/im4p/ramdisk.im4p" \
-        "$PLD_OUT/im4p/linux.im4p" \
-        "$PLD_OUT/im4p/boot-manifest.im4p"
-
-    for name in ebss ebec emexlogo ramdisk linux boot-manifest; do
-        "$IMG4" --ecid "$ECID" stitch "$KEYS" \
-            "$PLD_OUT/im4p/$name.im4p" \
-            "$PLD_OUT/im4m/restore.im4m" \
-            "$PLD_OUT/img4/$name.img4"
     done
 }
 
@@ -112,8 +88,6 @@ build_system() (
     PLD_OUT=$HERE/Build
     EBOOT=$HERE/../eBoot/Build
     IMG4=$EBOOT/tools/img4
-    ECID=$(cat "$EBOOT/ecid")
-    KEYS=${IMG4_KEYS:-$HOME/.emexlabs/img4}
     NORMAL=$BUILD/linux-system
     [ -d "$ROOT/usr" ] && [ -f "$ROOT/etc/fstab" ] || {
         echo 'error: missing installed rootfs; run a full build first' >&2
@@ -132,7 +106,7 @@ build_system() (
     for tool in mke2fs e2fsck python3; do
         command -v "$tool" >/dev/null || { echo "error: missing $tool" >&2; exit 1; }
     done
-    mkdir -p "$NORMAL" "$PLD_OUT/bin" "$PLD_OUT/im4p" "$PLD_OUT/im4m" "$PLD_OUT/img4/boot"
+    mkdir -p "$NORMAL" "$PLD_OUT/bin" "$PLD_OUT/im4p"
     normal_make() (
         unset PKG_CONFIG_SYSROOT_DIR
         unset PKG_CONFIG_LIBDIR
@@ -354,25 +328,22 @@ PY_DPKG
     resize2fs -M "$image"
 
     mv "$image" "$PLD_OUT/bin/System.ext4"
-    echo '== signing installed Linux payloads'
-    "$IMG4" pack krnl "Shira $LINUX_VERSION Kernelcache" "$PLD_OUT/bin/kernelcache.elf" "$PLD_OUT/im4p/kernelcache.im4p"
-    "$IMG4" pack syst "Shira System" "$PLD_OUT/bin/System.ext4" "$PLD_OUT/im4p/System.im4p"
-    for name in llb eboot emexlogo; do
-        cp "$EBOOT/im4p/$name.im4p" "$PLD_OUT/im4p/$name.im4p"
-    done
-    "$IMG4" --ecid "$ECID" manifest "$KEYS" \
-        "$PLD_OUT/im4m/boot.im4m" \
-        "$PLD_OUT/im4p/llb.im4p" \
-        "$PLD_OUT/im4p/eboot.im4p" \
-        "$PLD_OUT/im4p/emexlogo.im4p" \
-        "$PLD_OUT/im4p/kernelcache.im4p" \
+    echo '== packing installed Linux payloads'
+
+    "$IMG4" pack krnl \
+        "Shira $LINUX_VERSION Kernelcache" \
+        "$PLD_OUT/bin/kernelcache.elf" \
+        "$PLD_OUT/im4p/kernelcache.im4p"
+
+    "$IMG4" pack syst \
+        "Shira System" \
+        "$PLD_OUT/bin/System.ext4" \
         "$PLD_OUT/im4p/System.im4p"
-    for name in llb eboot emexlogo kernelcache System; do
-        "$IMG4" --ecid "$ECID" stitch "$KEYS" \
-            "$PLD_OUT/im4p/$name.im4p" \
-            "$PLD_OUT/im4m/boot.im4m" \
-            "$PLD_OUT/img4/boot/$name.img4"
-    done
+
+    for name in llb eboot emexlogo; do
+        cp "$EBOOT/im4p/$name.im4p" \
+        "$PLD_OUT/im4p/$name.im4p"
+done
 )
 
 apply() {
@@ -502,13 +473,11 @@ fi
 
 # Recovery ramdisk creation
 build_ramdisk() {
-    echo "== building signed Linux recovery ramdisk payloads"
+    echo "== building Linux recovery ramdisk payloads"
 
     OUT="$HERE/../Build"
     EBOOT="$HERE/../eBoot/Build"
     IMG4="$EBOOT/tools/img4"
-    ECID=$(cat "$EBOOT/ecid")
-    KEYS="${IMG4_KEYS:-$HOME/.emexlabs/img4}"
 
     mkdir -p "$OUT"
 
@@ -696,10 +665,7 @@ EOF
 
     PLD_OUT=$HERE/Build
 
-    mkdir -p "$PLD_OUT/bin" \
-             "$PLD_OUT/im4p" \
-             "$PLD_OUT/im4m" \
-             "$PLD_OUT/img4"
+    mkdir -p "$PLD_OUT/bin" "$PLD_OUT/im4p"
 
     (cd "$RAMDISK" && find . -print > "$BUILD/ramdisk.cpio.files" && cpio -o -H newc < "$BUILD/ramdisk.cpio.files" > "$BUILD/ramdisk.cpio")
     lz4 -l -1 -c "$BUILD/ramdisk.cpio" > "$PLD_OUT/bin/ramdisk.cpio.lz4"
