@@ -149,6 +149,21 @@ int main(int argc, char *argv[])
     edr_log(EDR_LOG_INFO, "ECID: %llu", info->ecid);
     edr_log(EDR_LOG_INFO, "Identified device as %s, %s", "e642500ap", "EmexGeneric1,1");    /* there is only one anyways ;-; */
 
+    if(info->ap_nonce && info->ap_nonce_size > 0)
+    {
+        char nonce[info->ap_nonce_size * 3 + 1];
+        size_t pos = 0;
+        for(unsigned int i = 0; i < info->ap_nonce_size; i++)
+        {
+            pos += snprintf(nonce + pos, sizeof(nonce) - pos, "%02x%s", info->ap_nonce[i], i + 1 < info->ap_nonce_size ? " " : "");
+        }
+        edr_log(EDR_LOG_INFO, "Getting ApNonce in DFU mode... %s", nonce);
+    }
+    else
+    {
+        edr_log(EDR_LOG_WARNING, "Failed to get ApNonce");
+    }
+
     /**
      * SecureROM -> Recovery Mode
      **/
