@@ -102,11 +102,11 @@ run-verbose: all $(NVRAM_TOOL)
 
 run-dfu: all $(NVRAM_TOOL)
 	$(NVRAM_TOOL) -f "$(NVRAM)" boot-args=
-	$(EMEX64VM) --bootrom $(FIRMWARE) --ecid $$(cat $(ECID)) --display on --display:resolution 800 600 -m:gb 2
+	sh ./bootd.sh
 
 run-dfu-verbose: all $(NVRAM_TOOL)
 	$(NVRAM_TOOL) -f "$(NVRAM)" boot-args=-v
-	$(EMEX64VM) --bootrom $(FIRMWARE) --ecid $$(cat $(ECID)) --display on --display:resolution 800 600 -m:gb 2
+	sh ./bootd.sh
 
 Build/Shira_Linux_1.0.0_1A1_Restore.epsw:
 	linux/build.sh
