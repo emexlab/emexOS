@@ -414,6 +414,20 @@ int main(int argc, char *argv[])
     /**
      * Recovery Mode -> Restore Mode
      **/
+    err = edr_upload_epsw_component(client, epsw, manifest, "RestoreLogo");
+    if(err != IRECV_E_SUCCESS)
+    {
+        fprintf(stderr, "ERROR: failed sending RestoreLogo to device: %s\n", irecv_strerror(err));
+        goto fail_close_device;
+    }
+
+    /* "'Let there be light.' That's, uh... God. I was quoting God." - Wheatley */
+    err = irecv_send_command(client, "setpicture 0");
+    if(err != IRECV_E_SUCCESS)
+    {
+        fprintf(stderr, "ERROR: couldn't send command: %s\n", irecv_strerror(err));
+        goto fail_close_device;
+    }
 
     irecv_close(client);
     zip_close(epsw);
