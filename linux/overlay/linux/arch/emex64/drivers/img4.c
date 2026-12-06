@@ -1,0 +1,129 @@
+/* SPDX-License-Identifier: GPL-2.0 */
+
+#include <linux/init.h>
+#include <linux/fs.h>
+#include <linux/miscdevice.h>
+#include <linux/module.h>
+#include <linux/string.h>
+#include <linux/uaccess.h>
+#include <uapi/linux/emex64_img4.h>
+#include <asm/ebootinfo.h>
+
+static u8 boot_digest[EMEX64_IM4M_DIGEST_SIZE] __ro_after_init;
+static u8 install_digest[EMEX64_IM4M_DIGEST_SIZE] __ro_after_init;
+static struct emex64_img4_device img4_device __ro_after_init;
+
+static ssize_t boot_read(struct file *file, char __user *buf, size_t count, loff_t *pos)
+{
+	return simple_read_from_buffer(buf, count, pos, boot_digest, sizeof(boot_digest));
+}
+
+static ssize_t install_read(struct file *file, char __user *buf, size_t count, loff_t *pos)
+{
+	return simple_read_from_buffer(buf, count, pos, install_digest, sizeof(install_digest));
+}
+
+static long img4_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
+{
+	if(cmd != EMEX64_IM4M_GET_DEVICE)
+	{
+		return -ENOTTY;
+	}
+	return copy_to_user((void __user *)arg, &img4_device, sizeof(img4_device)) ? -EFAULT : 0;
+}
+
+static const struct file_operations boot_fops = {
+	.owner = THIS_MODULE,
+	.read = boot_read,
+	.unlocked_ioctl = img4_ioctl,
+};
+
+static const struct file_operations install_fops = {
+	.owner = THIS_MODULE,
+	.read = install_read,
+	.unlocked_ioctl = img4_ioctl,
+};
+
+/* new silly /dev devices >~< */
+static struct miscdevice boot_misc = {
+	.minor = MISC_DYNAMIC_MINOR,
+	.name = "im4m",
+	.fops = &boot_fops,
+	.mode = 0444,
+};
+
+static struct miscdevice install_misc = {
+	.minor = MISC_DYNAMIC_MINOR,
+	.name = "install-im4m",
+	.fops = &install_fops,
+	.mode = 0444,
+};
+
+static int __init emex64_img4_init(void)
+{
+	const struct eboot_info *ei = &emex64_eboot_info;
+	u64 flags;
+	int ret;
+
+	if(ei->magic != EBOOT_INFO_MAGIC || ei->version < 2)
+	{
+		return 0;
+	}
+
+	flags = ei->im4m_flags;
+
+	if(!(flags & EBOOT_IM4M_CURRENT))
+	{
+		return 0;
+	}
+
+	memcpy(boot_digest, ei->im4m_digest, sizeof(boot_digest));
+
+	if(!memchr_inv(boot_digest, 0, sizeof(boot_digest)))
+	{
+		return -EINVAL;
+	}
+
+	img4_device.ecid = ei->img4_ecid;
+	img4_device.epoch = ei->img4_epoch;
+	img4_device.chip = ei->img4_chip;
+	img4_device.board = ei->img4_board;
+
+	memcpy(img4_device.nonce_hash, ei->img4_nonce_hash, sizeof(img4_device.nonce_hash));
+
+	if(!img4_device.ecid)
+	{
+		return -EINVAL;
+	}
+
+	if(flags & EBOOT_IM4M_INSTALL)
+	{
+		memcpy(install_digest, ei->install_im4m_digest, sizeof(install_digest));
+		if(!memchr_inv(install_digest, 0, sizeof(install_digest)))
+		{
+			return -EINVAL;
+		}
+	}
+
+	ret = misc_register(&boot_misc);
+	if(ret)
+	{
+		return ret;
+	}
+
+	if(flags & EBOOT_IM4M_INSTALL)
+	{
+		ret = misc_register(&install_misc);
+		if(ret)
+		{
+			misc_deregister(&boot_misc);
+			return ret;
+		}
+	}
+
+	pr_info("emex64-img4: authenticated boot manifest handoff available\n");
+
+	return 0;
+}
+
+late_initcall(emex64_img4_init);
