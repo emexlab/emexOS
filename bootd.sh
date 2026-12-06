@@ -61,5 +61,4 @@ log "starting a emex64vm in DFU mode"
     --display:resolution 1280 720 \
     --nvme $HERE/linux/Build/user.img \
     -m:gb 8 \
-    --net user \
-    >/dev/null
+    --net user
