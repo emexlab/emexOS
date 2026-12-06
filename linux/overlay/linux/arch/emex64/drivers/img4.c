@@ -11,6 +11,7 @@
 
 static u8 boot_digest[EMEX64_IM4M_DIGEST_SIZE] __ro_after_init;
 static u8 install_digest[EMEX64_IM4M_DIGEST_SIZE] __ro_after_init;
+static u64 ecid __ro_after_init;
 static struct emex64_img4_device img4_device __ro_after_init;
 
 static ssize_t boot_read(struct file *file, char __user *buf, size_t count, loff_t *pos)
@@ -21,6 +22,11 @@ static ssize_t boot_read(struct file *file, char __user *buf, size_t count, loff
 static ssize_t install_read(struct file *file, char __user *buf, size_t count, loff_t *pos)
 {
 	return simple_read_from_buffer(buf, count, pos, install_digest, sizeof(install_digest));
+}
+
+static ssize_t ecid_read(struct file *file, char __user *buf, size_t count, loff_t *pos)
+{
+	return simple_read_from_buffer(buf, count, pos, &ecid, sizeof(ecid));
 }
 
 static long img4_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
@@ -44,19 +50,38 @@ static const struct file_operations install_fops = {
 	.unlocked_ioctl = img4_ioctl,
 };
 
-/* new silly /dev devices >~< */
+static const struct file_operations ecid_fops = {
+	.owner = THIS_MODULE,
+	.read = ecid_read,
+	.unlocked_ioctl = img4_ioctl,
+};
+
+/*
+ * new silly /dev devices >~<
+ *
+ * but they are now 0400, since
+ * normal users shouldn't be able to
+ * read these kind of informations.
+ */
 static struct miscdevice boot_misc = {
 	.minor = MISC_DYNAMIC_MINOR,
 	.name = "im4m",
 	.fops = &boot_fops,
-	.mode = 0444,
+	.mode = 0400,
 };
 
 static struct miscdevice install_misc = {
 	.minor = MISC_DYNAMIC_MINOR,
 	.name = "install-im4m",
 	.fops = &install_fops,
-	.mode = 0444,
+	.mode = 0400,
+};
+
+static struct miscdevice ecid_misc = {
+	.minor = MISC_DYNAMIC_MINOR,
+	.name = "ecid",
+	.fops = &ecid_fops,
+	.mode = 0400,
 };
 
 static int __init emex64_img4_init(void)
@@ -119,6 +144,14 @@ static int __init emex64_img4_init(void)
 			misc_deregister(&boot_misc);
 			return ret;
 		}
+	}
+
+	ecid = img4_device.ecid;
+
+	ret = misc_register(&ecid_misc);
+	if(ret)
+	{
+		return ret;
 	}
 
 	pr_info("emex64-img4: authenticated boot manifest handoff available\n");
