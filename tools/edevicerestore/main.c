@@ -30,6 +30,14 @@
 #include <zip.h>
 #include <plist/plist.h>
 #include <openssl/sha.h>
+#include <libusb.h>
+
+#define EDR_RESTORE_VID 0xe640
+#define EDR_RESTORE_PID 0x0004
+#define EDR_RESTORE_OUT 0x01
+#define EDR_RESTORE_IN  0x82
+
+#define EDR_USB_TIMEOUT 5000
 
 typedef uint64_t edevice_ecid_t;
 
@@ -336,8 +344,6 @@ static libusb_device_handle *edr_wait_on_restore(libusb_context *ctx)
 
 int main(int argc, char *argv[])
 {
-    const char *epsw_path = NULL;
-
     if(argc < 2)
     {
         fprintf(stderr, "Usage: %s <epsw archive path>\n", argv[0]);
@@ -536,8 +542,8 @@ int main(int argc, char *argv[])
         goto fail;
     }
 
-    libusb_device_handle *restore = edr_wait_on_restore(usb_ctx);
-    if(restore == NULL)
+    libusb_device_handle *restore_client = edr_wait_on_restore(usb_ctx);
+    if(restore_client == NULL)
     {
         fprintf(stderr, "ERROR: Restore mode timeout\n");
         libusb_exit(usb_ctx);
