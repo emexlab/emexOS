@@ -35,16 +35,19 @@
 #include "restore.h"
 
 enum: uint8_t {
-    RM_COM,
-    RM_CMD,
+    RM_COM, /* component */
+    RM_CMD, /* command */
+
+    RM_SUP, /* system image upload */
 };
 
 typedef struct {
     uint8_t type;
     const char *payload;
+    const char *expected;
 } restore_mode_step_t;
 
-restore_mode_step_t restore_mode_steps[] = {
+restore_mode_step_t recovery_mode_steps[] = {
     { RM_COM, "RestoreBootManifest" },
     { RM_CMD, "boot-manifest" },
 
@@ -62,7 +65,34 @@ restore_mode_step_t restore_mode_steps[] = {
     { RM_CMD, "bootx" },
 };
 
-#define RM_STEPS    (sizeof(restore_mode_steps) / sizeof(restore_mode_step_t))
+restore_mode_step_t restore_mode_steps[] = {
+    /* revoveryd on linux needs these as base authorization */
+    { RM_COM, "LLB" },
+    { RM_COM, "eBoot" },
+    { RM_COM, "BootLogo" },
+    { RM_COM, "KernelCache" },
+
+    /* kickstarting the show */
+    { RM_CMD, "StartRestore ERASE", "OK Authorized" },
+
+    /* NAND preparation */
+    { RM_CMD, "PartitionNAND", "OK Partitioned" },
+    { RM_CMD, "FormatNAND", "OK Formatted" },
+
+    /* next we stage the firmware */
+    { RM_CMD, "MountFirmware", "OK Mounted" },
+    { RM_CMD, "InstallFirmware", "OK FirmwareStaged" },
+
+    /* sending system image */
+    { RM_SUP },
+
+    /* reboot that bootie bitch */
+    { RM_CMD, "FinishRestore", "OK Complete" },
+    { RM_CMD, "Reboot", "OK Rebooting" },
+};
+
+#define RVM_STEPS   (sizeof(recovery_mode_steps) / sizeof(restore_mode_step_t))
+#define RSM_STEPS   (sizeof(restore_mode_steps) / sizeof(restore_mode_step_t))
 
 int main(int argc, char *argv[])
 {
@@ -200,23 +230,23 @@ int main(int argc, char *argv[])
     /**
      * Recovery Mode -> Restore Mode
      **/
-    for(uint8_t i = 0; i < RM_STEPS; i++)
+    for(uint8_t i = 0; i < RVM_STEPS; i++)
     {
-        if(restore_mode_steps[i].type == RM_COM)
+        if(recovery_mode_steps[i].type == RM_COM)
         {
-            err = edr_upload_epsw_component(client, epsw, manifest, restore_mode_steps[i].payload);
+            err = edr_upload_epsw_component(client, epsw, manifest, recovery_mode_steps[i].payload);
             if(err != IRECV_E_SUCCESS)
             {
-                fprintf(stderr, "ERROR: failed sending %s to device: %s\n", restore_mode_steps[i].payload, irecv_strerror(err));
+                fprintf(stderr, "ERROR: failed sending component '%s' to device: %s\n", recovery_mode_steps[i].payload, irecv_strerror(err));
                 goto fail_close_device;
             }
         }
-        else if(restore_mode_steps[i].type == RM_CMD)
+        else if(recovery_mode_steps[i].type == RM_CMD)
         {
-            err = irecv_send_command(client, restore_mode_steps[i].payload);
+            err = irecv_send_command(client, recovery_mode_steps[i].payload);
             if(err != IRECV_E_SUCCESS)
             {
-                fprintf(stderr, "ERROR: couldn't send command '%s': %s\n", restore_mode_steps[i].payload, irecv_strerror(err));
+                fprintf(stderr, "ERROR: couldn't send command '%s': %s\n", recovery_mode_steps[i].payload, irecv_strerror(err));
                 goto fail_close_device;
             }
         }
@@ -242,21 +272,43 @@ int main(int argc, char *argv[])
         goto fail;
     }
 
-    edr_restore_connection_t *connection = NULL;
-    if(edr_restore_start_receiver(&connection, restore_client) != 0)
+    for(uint8_t i = 0; i < RSM_STEPS; i++)
     {
-        fprintf(stderr, "ERROR: couldn't start receiver\n");
-        libusb_release_interface(restore_client, 0);
-        libusb_close(restore_client);
-        goto fail;
+        if(restore_mode_steps[i].type == RM_COM)
+        {
+            int err = edr_restore_upload_epsw_component(restore_client, epsw, manifest, restore_mode_steps[i].payload);
+            if(err != LIBUSB_SUCCESS)
+            {
+                fprintf(stderr, "ERROR: failed sending component '%s' to device: %s\n", restore_mode_steps[i].payload, libusb_error_name(err));
+                goto fail_close_restore;
+            }
+        }
+        else if(restore_mode_steps[i].type == RM_CMD)
+        {
+            if(edr_restore_command(restore_client, restore_mode_steps[i].payload, restore_mode_steps[i].expected) != 0)
+            {
+                fprintf(stderr, "ERROR: couldn't send command '%s'\n", restore_mode_steps[i].payload);
+                goto fail_close_restore;
+            }
+        }
+        else if(restore_mode_steps[i].type == RM_SUP)
+        {
+            if(edr_restore_upload_system(restore_client, epsw, manifest) != 0)
+            {
+                fprintf(stderr, "ERROR: failed sending system\n");
+                goto fail_close_restore;
+            }
+        }
     }
 
-    edr_restore_send_command(restore_client, "GetDeviceInfo");
-
-    edr_restore_stop_receiver(&connection);
+    printf("DONE\n");
 
     zip_close(epsw);
     return 0;
+
+fail_close_restore:
+    libusb_close(restore_client);
+    goto fail;
 
 fail_close_device:
     irecv_close(client);

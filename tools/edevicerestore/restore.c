@@ -23,9 +23,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <unistd.h>
-#include <pthread.h>
 #include <stdbool.h>
-#include <stdatomic.h>
 #include <string.h>
 #include <errno.h>
 #include "restore.h"
@@ -35,13 +33,9 @@
 #define EDR_RESTORE_OUT 0x01
 #define EDR_RESTORE_IN  0x82
 
-#define EDR_USB_TIMEOUT 5000
+#define EDR_CHUNK_SIZE (1024 * 1024) /* 1 MiB */
 
-typedef struct edr_restore_connection {
-    libusb_device_handle *client;
-    pthread_t receiver;
-    atomic_bool running;
-} edr_restore_connection_t;
+#define EDR_USB_TIMEOUT 5000
 
 /* USB is horrible~ */
 libusb_device_handle *edr_wait_on_restore(libusb_context *ctx)
@@ -144,61 +138,408 @@ int edr_restore_receive(libusb_device_handle *client,
     return libusb_bulk_transfer(client, EDR_RESTORE_IN, buffer, size, received, EDR_USB_TIMEOUT);
 }
 
-static void *edr_restore_receiver(void *arg)
+int edr_restore_receive_response(libusb_device_handle *client,
+                                 const char *expected)
 {
-    edr_restore_connection_t *connection = arg;
     unsigned char buffer[4096];
+    char line[4096];
+    size_t offset = 0;
 
-    while(atomic_load(&connection->running))
+    for(;;)
     {
         int received = 0;
-        int err = libusb_bulk_transfer(connection->client, EDR_RESTORE_IN, buffer, sizeof(buffer), &received, 250);
-        if(received > 0)
-        {
-            fwrite(buffer, 1, received, stdout);
-            fflush(stdout);
-        }
-
-        if(err == LIBUSB_ERROR_TIMEOUT)
-        {
-            continue;
-        }
-
+        int err = libusb_bulk_transfer(client, EDR_RESTORE_IN, buffer, sizeof(buffer), &received, 30000);
         if(err != LIBUSB_SUCCESS)
         {
-            fprintf(stderr, "ERROR: Restore USB: %s\n", libusb_error_name(err));
-            break;
+            fprintf(stderr, "ERROR: %s\n", libusb_error_name(err));
+            return err;
+        }
+
+        for(int i = 0; i < received; i++)
+        {
+            if(buffer[i] == '\r')
+            {
+                continue;
+            }
+
+            if(buffer[i] != '\n')
+            {
+                if(offset >= sizeof(line) - 1)
+                {
+                    return LIBUSB_ERROR_OVERFLOW;
+                }
+
+                line[offset++] = buffer[i];
+                continue;
+            }
+
+            line[offset] = '\0';
+            offset = 0;
+
+            if(strncmp(line, "Progress VerifySystem ", 22) == 0)
+            {
+                uint64_t done = 0;
+                uint64_t total = 0;
+
+                if(sscanf(line, "Progress VerifySystem %" SCNu64 " %" SCNu64, &done, &total) == 2 && total > 0 && done <= total)
+                {
+                    double progress = (double)done / (double)total * 100.0;
+                    int filled = (int)(progress / 2.0);
+                    printf("\r[");
+                    for(int i = 0; i < 50; i++)
+                    {
+                        putchar(i < filled ? '=' : ' ');
+                    }
+                    printf("] %5.1f%%", progress);
+                    fflush(stdout);
+                    if(done == total)
+                    {
+                        printf("\n");
+                    }
+                }
+
+                continue;
+            }
+
+            printf("%s\n", line);
+            fflush(stdout);
+
+            if(strncmp(line, "Progress ", 9) == 0 ||
+               strncmp(line, "Log ", 4) == 0)
+            {
+                continue;
+            }
+
+            if(strncmp(line, "OK ", 3) != 0)
+            {
+                return LIBUSB_ERROR_OTHER;
+            }
+
+            if(expected && strcmp(line, expected) != 0)
+            {
+                return LIBUSB_ERROR_OTHER;
+            }
+
+            if(i + 1 != received)
+            {
+                return LIBUSB_ERROR_OTHER;
+            }
+
+            return LIBUSB_SUCCESS;
         }
     }
-
-    atomic_store(&connection->running, false);
-    return NULL;
 }
 
-int edr_restore_start_receiver(edr_restore_connection_t **connection,
-                               libusb_device_handle *client)
+int edr_restore_send_payload(libusb_device_handle *client,
+                             const char *key,
+                             const void *payload,
+                             size_t size)
 {
-    *connection = malloc(sizeof(edr_restore_connection_t));
-    if(connection == NULL)
+    char command[256];
+    char expected[256];
+
+    snprintf(command, sizeof(command), "SendPayload %s %zu", key, size);
+
+    int err = edr_restore_send_command(client, command);
+    if(err != LIBUSB_SUCCESS)
     {
-        return ENOMEM;
+        return err;
     }
 
-    (*connection)->client = client;
-
-    atomic_init(&(*connection)->running, true);
-
-    int err = pthread_create(&(*connection)->receiver, NULL, edr_restore_receiver, *connection);
-    if(err != 0)
+    err = edr_restore_receive_response(client, "OK Ready");
+    if(err != LIBUSB_SUCCESS)
     {
-        atomic_store(&(*connection)->running, false);
+        return err;
     }
 
+    printf("Sending %s (%zu bytes)...\n", key, size);
+    printf("Uploading [%50s]   0.0%%", "");
+    fflush(stdout);
+
+    size_t sent = 0;
+
+    while(sent < size)
+    {
+        int chunk = size - sent > 32768 ? 32768 : (int)(size - sent);
+        err = edr_restore_send(client, (const unsigned char *)payload + sent, chunk);
+        if(err != LIBUSB_SUCCESS)
+        {
+            fprintf(stderr, "\nERROR: Transfer failed at %zu/%zu: %s\n", sent, size, libusb_error_name(err));
+            return err;
+        }
+
+        sent += chunk;
+
+        double progress = (double)sent / (double)size * 100.0;
+        int filled = (int)(progress / 2.0);
+
+        printf("\rUploading [");
+        for(int i = 0; i < 50; i++)
+        {
+            putchar(i < filled ? '=' : ' ');
+        }
+        printf("] %5.1f%%", progress);
+        fflush(stdout);
+    }
+
+    printf("\n");
+    printf("Waiting for %s verification...\n", key);
+    fflush(stdout);
+
+    snprintf(expected, sizeof(expected), "OK Verified %s", key);
+    return edr_restore_receive_response(client, expected);
+}
+
+int edr_restore_upload_epsw_component(libusb_device_handle *client,
+                                      zip_t *epsw,
+                                      plist_t manifest,
+                                      const char *component)
+{
+    size_t size = 0;
+    unsigned char *payload = edr_epsw_extract_component(epsw, manifest, component, &size);
+    if(payload == NULL)
+    {
+        fprintf(stderr, "ERROR: couldn't extract %s\n", component);
+        return LIBUSB_ERROR_OTHER;
+    }
+    int err = edr_restore_send_payload(client, component, payload, size);
+    free(payload);
     return err;
 }
 
-void edr_restore_stop_receiver(edr_restore_connection_t **connection)
+int edr_restore_send_system(libusb_device_handle *client,
+                            const void *prefix,
+                            size_t prefix_size,
+                            const void *tail,
+                            size_t tail_size,
+                            const void *filesystem,
+                            size_t filesystem_size)
 {
-    atomic_store(&(*connection)->running, false);
-    pthread_join((*connection)->receiver, NULL);
+    char command[256];
+
+    snprintf(command, sizeof(command), "SendSystem %zu %zu %zu", prefix_size, tail_size, filesystem_size);
+    int err = edr_restore_command(client, command, "OK ReadyMetadata");
+    if(err != LIBUSB_SUCCESS)
+    {
+        return err;
+    }
+
+    err = edr_restore_send(client, prefix, (int)prefix_size);
+    if(err != LIBUSB_SUCCESS)
+    {
+        return err;
+    }
+
+    err = edr_restore_send(client, tail, (int)tail_size);
+    if(err != LIBUSB_SUCCESS)
+    {
+        return err;
+    }
+
+    err = edr_restore_receive_response(client, "OK ReadyFilesystem");
+    if(err != LIBUSB_SUCCESS)
+    {
+        return err;
+    }
+
+    printf("Sending filesystem now...\n");
+
+    err = edr_restore_send_payload_data(client, filesystem, filesystem_size, false);
+    if(err != LIBUSB_SUCCESS)
+    {
+        return err;
+    }
+
+    printf("Done sending filesystem\n");
+
+    return edr_restore_receive_response(client, "OK SystemVerified");
+}
+
+static int edr_der_header(const unsigned char *data,
+                          size_t size,
+                          size_t *offset,
+                          unsigned char tag,
+                          size_t *length)
+{
+    if(*offset > size || size - *offset < 2)
+    {
+        return -1;
+    }
+
+    if(data[(*offset)++] != tag)
+    {
+        return -1;
+    }
+
+    size_t len = data[(*offset)++];
+    if(len & 0x80)
+    {
+        size_t count = len & 0x7f;
+
+        if(count == 0 || count > sizeof(size_t) ||
+           count > size - *offset || data[*offset] == 0)
+        {
+            return -1;
+        }
+
+        len = 0;
+
+        while(count--)
+        {
+            len = (len << 8) | data[(*offset)++];
+        }
+
+        if(len < 128)
+        {
+            return -1;
+        }
+    }
+
+    if(len > size - *offset)
+    {
+        return -1;
+    }
+
+    *length = len;
+    return 0;
+}
+
+static int edr_der_label(const unsigned char *data,
+                         size_t size,
+                         size_t *offset,
+                         const char *expected)
+{
+    size_t length = 0;
+    if(edr_der_header(data, size, offset, 0x16, &length) != 0)
+    {
+        return -1;
+    }
+
+    if(expected && (length != strlen(expected) ||
+       memcmp(data + *offset, expected, length) != 0))
+    {
+        return -1;
+    }
+
+    *offset += length;
+    return 0;
+}
+
+int edr_restore_send_payload_data(libusb_device_handle *client,
+                                  const void *payload,
+                                  size_t size,
+                                  bool show_uploading)
+{
+    size_t sent = 0;
+
+    printf("%s[%50s]   0.0%%", "", show_uploading ? "Uploading " : "");
+    fflush(stdout);
+    while(sent < size)
+    {
+
+        int chunk = size - sent > EDR_CHUNK_SIZE ? EDR_CHUNK_SIZE : (int)(size - sent);
+        int err = edr_restore_send(client, (const unsigned char *)payload + sent, chunk);
+        if(err != LIBUSB_SUCCESS)
+        {
+            printf("\n");
+            fprintf(stderr, "ERROR: USB transfer failed: %s\n", libusb_error_name(err));
+            return err;
+        }
+
+        sent += chunk;
+
+        double progress = (double)sent / (double)size * 100.0;
+        int filled = (int)(progress / 2.0);
+
+        printf("\r%s[", show_uploading ? "Uploading " : "");
+        for(int i = 0; i < 50; i++)
+        {
+            putchar(i < filled ? '=' : ' ');
+        }
+        printf("] %5.1f%%", progress);
+        fflush(stdout);
+    }
+    printf("\n");
+
+    return LIBUSB_SUCCESS;
+}
+
+int edr_restore_upload_system(libusb_device_handle *client,
+                              zip_t *epsw,
+                              plist_t manifest)
+{
+    size_t size = 0;
+
+    unsigned char *payload = edr_epsw_extract_component(
+        epsw, manifest, "System", &size
+    );
+
+    if(payload == NULL)
+    {
+        fprintf(stderr, "ERROR: couldn't extract System\n");
+        return LIBUSB_ERROR_OTHER;
+    }
+
+    size_t offset = 0;
+    size_t length = 0;
+    size_t raw_size = 0;
+
+    int err = LIBUSB_ERROR_OTHER;
+
+    /* IMG4 outer sequence */
+    if(edr_der_header(payload, size, &offset, 0x30, &length) != 0 ||
+       length != size - offset)
+    {
+        goto invalid;
+    }
+
+    if(edr_der_label(payload, size, &offset, "IMG4") != 0)
+    {
+        goto invalid;
+    }
+
+    /* IM4P sequence */
+    if(edr_der_header(payload, size, &offset, 0x30, &length) != 0)
+    {
+        goto invalid;
+    }
+
+    size_t im4p_end = offset + length;
+
+    if(edr_der_label(payload, im4p_end, &offset, "IM4P") != 0 ||
+       edr_der_label(payload, im4p_end, &offset, "syst") != 0 ||
+       edr_der_label(payload, im4p_end, &offset, NULL) != 0)
+    {
+        goto invalid;
+    }
+
+    /* Raw ext4 filesystem */
+    if(edr_der_header(payload, im4p_end, &offset, 0x04, &raw_size) != 0)
+    {
+        goto invalid;
+    }
+
+    size_t prefix_size = offset;
+    size_t tail_size = size - im4p_end;
+
+    if(raw_size == 0 ||
+       raw_size > 2ULL * 1024 * 1024 * 1024 ||
+       raw_size % 4096 != 0 ||
+       raw_size != im4p_end - offset ||
+       prefix_size > 65536 ||
+       tail_size == 0 ||
+       tail_size > 65536)
+    {
+        goto invalid;
+    }
+
+    err = edr_restore_send_system(client, payload, prefix_size, payload + im4p_end, tail_size, payload + prefix_size, raw_size);
+
+    free(payload);
+    return err;
+
+invalid:
+    fprintf(stderr, "ERROR: invalid System IMG4\n");
+    free(payload);
+    return LIBUSB_ERROR_OTHER;
 }
