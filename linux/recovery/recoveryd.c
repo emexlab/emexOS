@@ -47,6 +47,7 @@
 #define FW_TOTAL_LIMIT      (48u * 1024u * 1024u)
 #define USB_TRANSFER_SIZE   (1024u * 1024u)
 #define SYSTEM_BUFFER_SIZE  (8u * 1024u * 1024u)
+#define VERIFY_BUFFER_SIZE  (1u * 1024u * 1024u)
 #define SYSTEM_BYTES        UINT64_C(2147483648)
 #define FFS                 "/run/recovery-usb"
 #define UDC                 "/sys/kernel/config/usb_gadget/shira/UDC"
@@ -456,10 +457,17 @@ static int load_trust(void)
     {
         return 0;
     }
-    if(read_pin("/dev/im4m", current_pin, NULL) || read_pin("/dev/install-im4m", install_pin, &trusted_device) || !trusted_device.ecid || !memcmp(current_pin, install_pin, 64))
+
+    if(read_pin("/dev/im4m", current_pin, NULL) ||
+       read_pin("/dev/install-im4m", install_pin, &trusted_device) ||
+       !trusted_device.ecid ||
+       !memcmp(current_pin, install_pin, 64))
     {
         return -1;
     }
+
+    memset(trusted_device.nonce_hash, 0, sizeof(trusted_device.nonce_hash));
+
     trusted = 1;
     return 0;
 }
@@ -825,7 +833,7 @@ static void receive_system(const char *cmd)
 
     for(uint64_t off = 0; off < raw;)
     {
-        size_t count = raw - off > SYSTEM_BUFFER_SIZE ? SYSTEM_BUFFER_SIZE : (size_t)(raw - off);
+        size_t count = raw - off > VERIFY_BUFFER_SIZE ? VERIFY_BUFFER_SIZE : (size_t)(raw - off);
         size_t got = 0;
         while(got < count)
         {
@@ -846,7 +854,7 @@ static void receive_system(const char *cmd)
         }
         off += got;
         ui_progress(750 + (unsigned)(190 * off / raw));
-        if(off < raw && !(off % (16 * 1024 * 1024)))
+        if(off < raw)
         {
             char progress[80];
             snprintf(progress, sizeof(progress), "VerifySystem %" PRIu64 " %" PRIu64, off, raw);

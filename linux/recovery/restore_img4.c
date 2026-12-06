@@ -20,26 +20,82 @@
  * See LICENSE for the full license terms.
  */
 
+#include <stdio.h>
+#include <string.h>
 #include "restore_img4.h"
 #include <loader/der.h>
-#include <openssl/evp.h>
 #include <openssl/crypto.h>
 #include <string.h>
+
+#define SHAKE256_RATE 136
 
 #define DIGEST EMEX64_IM4M_DIGEST_SIZE
 #define FCC(s) (((uint32_t)(uint8_t)(s)[0] << 24) | ((uint32_t)(uint8_t)(s)[1] << 16) | ((uint32_t)(uint8_t)(s)[2] << 8) | (uint8_t)(s)[3])
 
+static inline uint64_t load64(const uint8_t *p)
+{
+    uint64_t v;
+    __builtin_memcpy(&v, p, sizeof(v));
+    return v;
+}
+
+static inline void keccakf1600(uint64_t a[25])
+{
+    __asm__ __volatile__(
+        "keccakf1600 %0"
+        :
+        : "r"(a)
+        : "memory"
+    );
+}
+
+void shake256(uint8_t *out,
+              size_t outlen,
+              const uint8_t *in,
+              size_t inlen)
+{
+    uint64_t state[25] = { 0 };
+
+    while(inlen >= SHAKE256_RATE)
+    {
+        for(unsigned i = 0; i < 17; i++)
+        {
+            state[i] ^= load64(in + i * 8);
+        }
+
+        keccakf1600(state);
+
+        in += SHAKE256_RATE;
+        inlen -= SHAKE256_RATE;
+    }
+
+    uint8_t *bytes = (uint8_t *)state;
+    for(size_t i = 0; i < inlen; i++)
+    {
+        bytes[i] ^= in[i];
+    }
+
+    bytes[inlen] ^= 0x1F;
+    bytes[SHAKE256_RATE - 1] ^= 0x80;
+    keccakf1600(state);
+    while(outlen)
+    {
+        size_t n = outlen < SHAKE256_RATE ? outlen : SHAKE256_RATE;
+        memcpy(out, state, n);
+        out += n;
+        outlen -= n;
+        if(outlen)
+        {
+            keccakf1600(state);
+        }
+    }
+}
+
 static int shake(uint8_t out[DIGEST],
                  const struct der *e)
 {
-    EVP_MD_CTX *ctx = EVP_MD_CTX_new();
-    if(!ctx)
-    {
-        return -1;
-    }
-    int ok = EVP_DigestInit_ex(ctx, EVP_shake256(), NULL) == 1 && EVP_DigestUpdate(ctx, e->element, e->element_size) == 1 && EVP_DigestFinalXOF(ctx, out, DIGEST) == 1;
-    EVP_MD_CTX_free(ctx);
-    return ok ? 0 : -1;
+    shake256(out, DIGEST, e->element, e->element_size);
+    return 0;
 }
 
 static int label(const struct der *e, uint32_t name)
@@ -136,10 +192,32 @@ static int check_device(const struct der *set,
         seen |= bit;
         if(bit == 8)
         {
-            if(!octets(&v, sizeof(device->nonce_hash)) || CRYPTO_memcmp(v.content, device->nonce_hash, sizeof(device->nonce_hash)))
+            if(!octets(&v, sizeof(device->nonce_hash)))
             {
+                fprintf(stderr, "IMG4: Invalid BNCH format\n");
                 return -1;
             }
+
+            if(CRYPTO_memcmp(v.content, device->nonce_hash, sizeof(device->nonce_hash)))
+            {
+                fprintf(stderr, "IMG4: BNCH mismatch\n");
+
+                fprintf(stderr, "Manifest BNCH: ");
+                for(size_t i = 0; i < sizeof(device->nonce_hash); i++)
+                {
+                    fprintf(stderr, "%02x", v.content[i]);
+                }
+
+                fprintf(stderr, "\nDevice BNCH: ");
+                for(size_t i = 0; i < sizeof(device->nonce_hash); i++)
+                {
+                    fprintf(stderr, "%02x", device->nonce_hash[i]);
+                }
+
+                fprintf(stderr, "\n");
+                return -1;
+            }
+
             continue;
         }
 
@@ -272,8 +350,14 @@ int restore_img4_verify(const uint8_t *file,
     {
         return -1;
     }
-    if(shake(hash, &im4m) || CRYPTO_memcmp(hash, pin, DIGEST))
+    if(shake(hash, &im4m))
     {
+        fprintf(stderr, "IMG4: SHAKE256 failed\n");
+        return -1;
+    }
+    if(CRYPTO_memcmp(hash, pin, DIGEST))
+    {
+        fprintf(stderr, "IMG4: Installation IM4M digest mismatch\n");
         return -1;
     }
 
@@ -297,7 +381,20 @@ int restore_img4_verify(const uint8_t *file,
         return -1;
     }
 
-    return shake(hash, &im4p) || CRYPTO_memcmp(hash, expected, DIGEST) ? -1 : 0;
+    if(shake(hash, &im4p))
+    {
+        fprintf(stderr, "IMG4: IM4P hashing failed\n");
+        return -1;
+    }
+
+    if(CRYPTO_memcmp(hash, expected, DIGEST))
+    {
+        fprintf(stderr, "IMG4: IM4P payload digest mismatch\n");
+        return -1;
+    }
+
+    fprintf(stderr, "IMG4: Payload authorized\n");
+    return 0;
 }
 
 static int hdr(const uint8_t *p,
