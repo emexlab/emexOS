@@ -53,7 +53,7 @@ SECTIONS
 		*(.relr.dyn)
 		__relr_dyn_end = .;
 	}
-#endif
+#endif /* CONFIG_RELOCATABLE */
 	. = ALIGN(PAGE_SIZE);
 	__init_end = .;
 
@@ -73,13 +73,6 @@ SECTIONS
 	_end = .;
 
 	_start_phys = _start - LOAD_OFFSET;
-
-	__pecoff_text_size = ABSOLUTE(_etext - _text - EFI_HEADER_SIZE);
-	__pecoff_data_rva = ABSOLUTE(_etext - _text);
-	__pecoff_data_raw_size = ABSOLUTE(_edata - _etext);
-	__pecoff_data_virt_size = ABSOLUTE(_end - _etext);
-	__pecoff_image_size = ABSOLUTE(_end - _text);
-	__pecoff_entry_rva = ABSOLUTE(emex64_efi_entry - _text);
 
 	STABS_DEBUG
 	DWARF_DEBUG

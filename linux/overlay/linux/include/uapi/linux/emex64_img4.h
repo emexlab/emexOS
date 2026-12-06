@@ -1,0 +1,21 @@
+/* SPDX-License-Identifier: GPL-2.0 WITH Linux-syscall-note */
+
+#ifndef _UAPI_LINUX_EMEX64_IMG4_H
+#define _UAPI_LINUX_EMEX64_IMG4_H
+
+#include <linux/types.h>
+#include <linux/ioctl.h>
+
+#define EMEX64_IM4M_DIGEST_SIZE 64
+
+struct emex64_img4_device {
+    __u32 chip;
+    __u32 board;
+    __u64 ecid;
+    __u64 epoch;
+    __u8 nonce_hash[64];
+};
+
+#define EMEX64_IM4M_GET_DEVICE _IOR('I', 0x40, struct emex64_img4_device)
+
+#endif /* _UAPI_LINUX_EMEX64_IMG4_H */

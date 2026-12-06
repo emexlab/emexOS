@@ -369,10 +369,7 @@ static int __init emex64_fb_init(void)
 	fb_pixels = __va(fb_phys);
 	memset(fb_pixels, 0, fb_size);
 
-	bootlogo_held = bootlogo_requested && !b->efi_system_table &&
-    emex64_boot_info[BI_MAGIC] == E64BOOT_INFO_MAGIC &&
-    emex64_boot_info[BI_VERSION] >= 3 &&
-    emex64_boot_info[BI_FB_FORMAT] == GPU_FORMAT_I8;
+	bootlogo_held = bootlogo_requested && !b->efi_system_table && emex64_boot_info.magic == E64BOOT_INFO_MAGIC && emex64_boot_info.version >= 3 && emex64_boot_info.fb_format == GPU_FORMAT_I8;
 
 	if(!bootlogo_held)
 	{
