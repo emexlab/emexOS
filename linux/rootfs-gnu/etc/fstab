@@ -1,3 +1,3 @@
 # <file system>             <dir> <type> <options>          <dump> <pass>
-PARTLABEL=emex64-root       /     ext4   defaults,relatime  0      1
-LABEL=EMEX64ESP             /boot/efi vfat umask=0077,nofail 0  0
+/dev/nandp2 / ext4 defaults,relatime 0 0
+/dev/nandp1 /boot ext4 ro,nosuid,nodev,noexec 0 0

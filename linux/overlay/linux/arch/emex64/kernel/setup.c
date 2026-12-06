@@ -1,6 +1,10 @@
 /* SPDX-License-Identifier: GPL-2.0 */
 
 #include <linux/console.h>
+#include <linux/miscdevice.h>
+#include <linux/module.h>
+#include <linux/fs.h>
+#include <linux/uaccess.h>
 #include <linux/spinlock.h>
 #include <linux/tty.h>
 #include <linux/tty_driver.h>
@@ -24,6 +28,7 @@
 #include <linux/slab.h>
 #include <linux/io.h>
 #include <asm/bootinfo.h>
+#include <asm/ebootinfo.h>
 #include <asm/csr.h>
 #include <asm/efi.h>
 #include <asm/emex64.h>
@@ -31,39 +36,54 @@
 #include <asm/setup.h>
 #include <asm/pgtable.h>
 
-unsigned long emex64_boot_info[66] __section(".data");
+struct e64_boot_info emex64_boot_info __section(".data") = { 0 };
+struct eboot_info emex64_eboot_info __section(".data") = { 0 };
 struct emex64_board emex64_board;
-asmlinkage void __init setup_boot_info(unsigned long *bi)
+
+asmlinkage void __init setup_boot_info(struct e64_boot_info *info)
 {
     struct emex64_board *b = &emex64_board;
-    if(bi[BI_MAGIC] != E64BOOT_INFO_MAGIC)
+
+    /* validating boot header magic */
+    if(info->magic != E64BOOT_INFO_MAGIC)
     {
         b->memory_size = 64 << 20;
         b->cores = 1;
         return;
     }
-    b->memory_size = bi[BI_MEMORY_SIZE];
-    b->firmware_end = bi[BI_FIRMWARE_END];
-    b->cores = 1;
-    if(bi[BI_VERSION] >= 3)
+
+    /* getting basic information */
+    b->memory_size = info->memory_size;
+    b->firmware_end = info->firmware_end;
+
+    /* getting framebuffer properties */
+    if(info->version >= 3)
     {
-        b->fb_base = bi[BI_FB_BASE];
-        b->fb_width = bi[BI_FB_WIDTH];
-        b->fb_height = bi[BI_FB_HEIGHT];
-        b->gpu_regs = bi[BI_GPU_REGS];
+        b->fb_base = info->fb_base;
+        b->fb_width = info->fb_width;
+        b->fb_height = info->fb_height;
+        b->gpu_regs = info->gpu_regs;
     }
-    if(bi[BI_VERSION] >= 4 && bi[BI_CORES])
+
+    /* getting core count */
+    if(info->version >= 4 && info->cores > 0)
     {
-        b->cores = bi[BI_CORES];
+        b->cores = info->cores;
     }
-    if(bi[BI_VERSION] >= 5)
+    else
     {
-        char *cmdline = (char *)&bi[BI_CMDLINE];
-        b->efi_system_table = bi[BI_EFI_SYSTEM_TABLE];
-        b->efi_mmap = bi[BI_EFI_MMAP];
-        b->efi_mmap_size = bi[BI_EFI_MMAP_SIZE];
-        b->efi_mmap_desc_size = bi[BI_EFI_MMAP_DESC_SIZE];
-        cmdline[BI_CMDLINE_SIZE - 1] = 0;
+        b->cores = 1;
+    }
+
+    /* getting boot arguments */
+    if(info->version >= 5)
+    {
+        char *cmdline = info->cmdline;
+        b->efi_system_table =  info->efi_system_table;
+        b->efi_mmap = info->efi_mmap;
+        b->efi_mmap_size = info->efi_mmap_size;
+        b->efi_mmap_desc_size = info->efi_mmap_desc_size;
+        cmdline[E64BOOT_INFO_CMDLINE_SIZE - 1] = 0;
         if(cmdline[0])
         {
             b->cmdline = cmdline;
@@ -71,10 +91,10 @@ asmlinkage void __init setup_boot_info(unsigned long *bi)
     }
 
 #ifdef CONFIG_BLK_DEV_INITRD
-    if(bi[BI_VERSION] >= 6)
+    if(info->version >= 6)
     {
-        phys_initrd_start = bi[BI_RAMDISK_BASE];
-        phys_initrd_size = bi[BI_RAMDISK_SIZE];
+        phys_initrd_start = info->ramdisk_base;
+        phys_initrd_size = info->ramdisk_size;
     }
 #endif /* CONFIG_BLK_DEV_INITRD */
 }
@@ -432,6 +452,15 @@ static struct {
 
 static phys_addr_t eboot_background_pa __initdata;
 static DEFINE_RAW_SPINLOCK(eboot_screen_lock);
+static bool restore_ui_active;
+static bool restore_ui_requested;
+
+static int __init restore_ui_param(char *arg)
+{
+    restore_ui_requested = true;
+    return 0;
+}
+early_param("restore-ui", restore_ui_param);
 
 #define EBOOT_GPU_PALETTE 0x1000UL
 #define EBOOT_GPU_REGS_SIZE (EBOOT_GPU_PALETTE + 256 * 8)
@@ -446,6 +475,12 @@ static const u32 eboot_ansi_rgb[16] = {
 static u8 eboot_ansi_index[16];
 static bool eboot_color_pixel[256];
 static bool eboot_colors_ready;
+
+#define RESTORE_GRAY_LEVELS 65U
+#define RESTORE_TRACK_LUMA 0x55U
+static u8 restore_gray_index[RESTORE_GRAY_LEVELS];
+static unsigned int restore_gray_count;
+static u8 restore_luma_index[256];
 static int eboot_fg = -1;
 static bool eboot_bright, eboot_underline, eboot_reverse;
 static bool eboot_cursor_enabled = true;
@@ -938,6 +973,11 @@ static void eboot_write_bytes(const u8 *s, size_t n)
 
     raw_spin_lock_irqsave(&eboot_screen_lock, flags);
 
+    if(restore_ui_active)
+    {
+        raw_spin_unlock_irqrestore(&eboot_screen_lock, flags);
+        return;
+    }
     eboot_cursor_hide();
 
     while(n--)
@@ -969,7 +1009,10 @@ static int __init eboot_palette_init(void)
     for(int i = 254; i > 0 && count < ARRAY_SIZE(eboot_ansi_index); i--)
     {
         if(!used[i])
+        {
+            used[i] = true;
             eboot_ansi_index[count++] = i;
+        }
     }
     if(count != ARRAY_SIZE(eboot_ansi_index))
     {
@@ -992,12 +1035,228 @@ static int __init eboot_palette_init(void)
         emex64_write(gpu + EBOOT_GPU_PALETTE + index * 8, eboot_ansi_rgb[i]);
         eboot_color_pixel[index] = true;
     }
+    if(restore_ui_requested)
+    {
+        restore_gray_index[0] = 0;
+        restore_gray_count = 1;
+        for(int p = 254; p > 0 && restore_gray_count < RESTORE_GRAY_LEVELS - 1; p--)
+        {
+            if(!used[p])
+            {
+                used[p] = true;
+                restore_gray_index[restore_gray_count++] = p;
+            }
+        }
+        restore_gray_index[restore_gray_count++] = EBOOT_TEXT_COLOR;
+        for(unsigned int i = 1; i + 1 < restore_gray_count; i++)
+        {
+            unsigned int v = (i * 255 + (restore_gray_count - 1) / 2) / (restore_gray_count - 1);
+            unsigned int index = restore_gray_index[i];
+            emex64_write(gpu + EBOOT_GPU_PALETTE + index * 8, v * 0x010101U);
+            eboot_color_pixel[index] = true;
+        }
+        for(unsigned int v = 0; v < 256; v++)
+        {
+            unsigned int best = 256, index = 0;
+            unsigned int delta = v > RESTORE_TRACK_LUMA ? v - RESTORE_TRACK_LUMA : RESTORE_TRACK_LUMA - v;
+            best = delta;
+            index = eboot_ansi_index[8];
+            for(unsigned int i = 0; i < restore_gray_count; i++)
+            {
+                unsigned int shade = (i * 255 + (restore_gray_count - 1) / 2) / (restore_gray_count - 1);
+                delta = v > shade ? v - shade : shade - v;
+                if(delta < best)
+                {
+                    best = delta;
+                    index = restore_gray_index[i];
+                }
+            }
+            restore_luma_index[v] = index;
+        }
+    }
     eboot_colors_ready = true;
     raw_spin_unlock_irqrestore(&eboot_screen_lock, flags);
     iounmap((void __iomem *)gpu);
     return 0;
 }
 subsys_initcall(eboot_palette_init);
+
+static bool restore_capsule_contains(long x, long y, long width, long height)
+{
+    long r, cx, cy, dx, dy;
+
+    if(width <= 0 || x < 0 || x >= width || y < 0 || y >= height)
+    {
+        return false;
+    }
+
+    r = min(width, height) / 2;
+    cy = height / 2;
+    cx = clamp(x, r, width - r);
+    dx = x - cx;
+    dy = y - cy;
+    return dx * dx + dy * dy <= r * r;
+}
+
+static u8 restore_capsule_pixel(unsigned long x, unsigned long y, long track_width, long fill_width, long height)
+{
+    long px = x * 256, py = y * 256;
+    long radius = height / 2;
+    unsigned int sum = 0;
+
+    if(px >= radius && px + 256 <= track_width - radius)
+    {
+        if(fill_width >= height && px + 256 <= fill_width - radius)
+        {
+            return restore_luma_index[255];
+        }
+        if(px >= fill_width)
+        {
+            return restore_luma_index[RESTORE_TRACK_LUMA];
+        }
+    }
+
+    for(unsigned int sy = 0; sy < 8; sy++)
+    {
+        for(unsigned int sx = 0; sx < 8; sx++)
+        {
+            long sample_x = px + sx * 32 + 16;
+            long sample_y = py + sy * 32 + 16;
+
+            if(!restore_capsule_contains(sample_x, sample_y, track_width, height))
+            {
+                continue;
+            }
+            if(restore_capsule_contains(sample_x, sample_y, fill_width, height))
+            {
+                sum += 255;
+            }
+            else
+            {
+                sum += RESTORE_TRACK_LUMA;
+            }
+        }
+    }
+    return restore_luma_index[(sum + 32) / 64];
+}
+
+static ssize_t restore_progress_write(struct file *file, const char __user *buf, size_t len, loff_t *pos)
+{
+    u32 progress;
+    unsigned long flags, w, h, x0, y0, bw, bh;
+    unsigned long left, right, top, bottom;
+    unsigned long logo_w, logo_h;
+    static unsigned long bar_x, bar_y, bar_w, bar_h;
+    long track_width, fill_width, height;
+
+    if(len != sizeof(progress))
+    {
+        return -EINVAL;
+    }
+    if(copy_from_user(&progress, buf, sizeof(progress)))
+    {
+        return -EFAULT;
+    }
+    if(progress > 1000)
+    {
+        return -EINVAL;
+    }
+    if(!eboot_screen.fb || !eboot_colors_ready)
+    {
+        return -ENODEV;
+    }
+
+    raw_spin_lock_irqsave(&eboot_screen_lock, flags);
+    if(!restore_ui_active)
+    {
+        w = eboot_screen.width;
+        h = eboot_screen.height;
+
+        left = w;
+        right = 0;
+        top = h;
+        bottom = 0;
+
+        for(unsigned long y = 0; y < h; y++)
+        {
+            for(unsigned long x = 0; x < w; x++)
+            {
+                if(eboot_screen.background[y * w + x])
+                {
+                    left = min(left, x);
+                    right = max(right, x);
+                    top = min(top, y);
+                    bottom = max(bottom, y);
+                }
+            }
+        }
+
+        if(left > right || top > bottom)
+        {
+            raw_spin_unlock_irqrestore(&eboot_screen_lock, flags);
+            return -ENODEV;
+        }
+
+        logo_w = right - left + 1;
+        logo_h = bottom - top + 1;
+
+        bw = min(logo_w * 2, w);
+        bh = h >= 900 ? 5 : 4;
+
+        x0 = (w - bw) / 2;
+        y0 = bottom + 1 + logo_h / 2;
+        if(bw < 16 || y0 >= h || bh > h - y0)
+        {
+            raw_spin_unlock_irqrestore(&eboot_screen_lock, flags);
+            return -ENOSPC;
+        }
+        eboot_cursor_hide();
+        for(unsigned long y = 0; y < h; y++)
+        {
+            memcpy((u8 *)eboot_screen.fb + y * eboot_screen.stride, eboot_screen.background + y * w, w);
+        }
+        bar_x = x0; bar_y = y0; bar_w = bw; bar_h = bh;
+        restore_ui_active = true;
+    }
+    track_width = bar_w * 256;
+    fill_width = (bar_w * 256 * progress) / 1000;
+    height = bar_h * 256;
+
+    for(unsigned long y = 0; y < bar_h; y++)
+    {
+        volatile u8 *row = eboot_screen.fb + (bar_y + y) * eboot_screen.stride + bar_x;
+        for(unsigned long x = 0; x < bar_w; x++)
+        {
+            row[x] = restore_capsule_pixel(x, y, track_width, fill_width, height);
+        }
+    }
+
+    raw_spin_unlock_irqrestore(&eboot_screen_lock, flags);
+    return sizeof(progress);
+}
+
+static const struct file_operations restore_progress_fops = {
+    .owner = THIS_MODULE,
+    .write = restore_progress_write,
+};
+
+static struct miscdevice restore_progress_dev = {
+    .minor = MISC_DYNAMIC_MINOR,
+    .name = "restore-progress",
+    .fops = &restore_progress_fops,
+    .mode = 0200,
+};
+
+static int __init restore_progress_init(void)
+{
+    if(!restore_ui_requested || !eboot_screen.fb || !eboot_colors_ready)
+    {
+        return 0;
+    }
+    return misc_register(&restore_progress_dev);
+}
+
+device_initcall(restore_progress_init);
 
 #ifdef CONFIG_TTY
 static struct tty_driver *eboot_tty_driver;
@@ -1321,11 +1580,11 @@ static struct console eboot_console = {
 static bool __init eboot_console_prepare(void)
 {
     struct emex64_board *b = &emex64_board;
-    unsigned long stride = emex64_boot_info[EBOOT_BI_FB_STRIDE];
+    unsigned long stride = emex64_boot_info.fb_stride;
     unsigned long w = b->fb_width, h = b->fb_height;
     unsigned long bytes;
 
-    if(emex64_boot_info[EBOOT_BI_FB_FORMAT] != 1 ||
+    if(emex64_boot_info.fb_format != 1 ||
        w < EBOOT_MARGIN + EBOOT_GLYPH_W || h < EBOOT_MARGIN + EBOOT_GLYPH_H ||
        w > 8192 || h > 8192 || stride < w || stride > 32768 ||
        !b->fb_base || b->fb_base >= b->memory_size ||
@@ -1350,7 +1609,7 @@ static bool __init eboot_console_prepare(void)
 static void __init eboot_console_start(void)
 {
     unsigned long x, y, next_line = 0;
-    unsigned long screen_y = emex64_boot_info[EBOOT_BI_SCREEN_Y];
+    unsigned long screen_y = emex64_boot_info.screen_y;
     struct emex64_board *b = &emex64_board;
 
     eboot_screen.fb = __va(b->fb_base);
@@ -1387,8 +1646,8 @@ void __init setup_arch(char **cmdline_p)
 
 #ifdef CONFIG_BLK_DEV_INITRD
     /* Native eBEC external ramdisk, not an ordinary EFI boot. */
-    recovery = emex64_boot_info[BI_MAGIC] == E64BOOT_INFO_MAGIC &&
-               emex64_boot_info[BI_VERSION] >= 6 &&
+    recovery = emex64_boot_info.magic == E64BOOT_INFO_MAGIC &&
+               emex64_boot_info.version >= 6 &&
                !b->efi_system_table && phys_initrd_start && phys_initrd_size;
 #endif
     init_mm.start_code = (unsigned long)_stext;

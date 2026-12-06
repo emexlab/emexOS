@@ -49,6 +49,7 @@ log()
     printf '\033[1;94m=> %s\033[0m\n' "$*"
 }
 
+rm -rf $HERE/linux/Build/user.img
 if [ ! -f $HERE/linux/Build/user.img ]; then
     dd if=/dev/zero of=$HERE/linux/Build/user.img bs=1048576 count=4086
 fi
@@ -58,34 +59,14 @@ log "starting a emex64vm in DFU mode"
     -f "$FIRMWARE" \
     --ecid "$ECID" \
     --display on \
-    --display:resolution 800 600 \
+    --display:resolution 1280 720 \
     --nvme $HERE/linux/Build/user.img \
-    -m:gb 2 \
+    -m:gb 8 \
+    --net user \
     >/dev/null 2>&1 &
 VM_PID=$!
 
-log "waiting for DFU device"
-retry -q
-
-# booting into recovery environment
-log "booting into recovery environment"
-retry -f $HERE/linux/Build/img4/eBSS.img4
-retry -f $HERE/linux/Build/img4/eBEC.img4
-
-# preparing for boot
-log "preparing for booting linux"
-retry -f $HERE/linux/Build/img4/emexlogo.img4
-retry -c "setpicture 0"
-retry -f $HERE/linux/Build/img4/ramdisk.img4
-retry -c "ramdisk"
-
-# booting into linux
-log "booting into linux ramdisk"
-retry -f $HERE/linux/Build/img4/linux.img4
-retry -c "boot-args -v quiet loglevel=0"
-retry -c "bootx"
-
-log "ramdisk shall boot, have fun"
+$HERE/tools/epsw/edevicerecovery.py --erase --reboot $HERE/Build/Shira_Linux_1.0.0_1A1_Restore.epsw
 
 wait "$VM_PID"
 VM_PID=

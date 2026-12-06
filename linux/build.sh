@@ -41,6 +41,18 @@ KERNEL_ARGS=${KERNEL_ARGS:-}
 SRC=${SRC:-$HERE/src}
 BUILD=${BUILD:-$HERE/build-gnu}
 
+package_epsw() {
+    echo "== creating EPSW restore archive"
+    python3 "$HERE/../tools/epsw/generate.py" \
+        --os linux \
+        --product "Shira Linux"
+}
+
+if [ "${1:-}" = "--epsw-only" ]; then
+    package_epsw
+    exit 0
+fi
+
 package_recovery() {
     PLD_OUT="$HERE/Build"
     EBOOT="$HERE/../eBoot/Build"
@@ -63,6 +75,19 @@ package_recovery() {
            "$PLD_OUT/im4p/$name.im4p"
     done
 
+    # the signed recovery group delegates authority to the exact boot IM4M
+    [ -s "$PLD_OUT/im4m/boot.im4m" ] || {
+        echo "error: missing boot.im4m; run --system-only first" >&2
+        exit 1
+    }
+    python3 - "$PLD_OUT/im4m/boot.im4m" "$PLD_OUT/bin/boot-manifest.digest" <<'PY_BMAN'
+import hashlib, pathlib, sys
+src, dst = map(pathlib.Path, sys.argv[1:])
+dst.write_bytes(hashlib.shake_256(src.read_bytes()).digest(64))
+PY_BMAN
+    "$IMG4" pack bman "Authorized Installed Boot Manifest" \
+        "$PLD_OUT/bin/boot-manifest.digest" "$PLD_OUT/im4p/boot-manifest.im4p"
+
     # generate a unique restore manifest
     "$IMG4" --ecid "$ECID" manifest "$KEYS" \
         "$PLD_OUT/im4m/restore.im4m" \
@@ -70,15 +95,267 @@ package_recovery() {
         "$PLD_OUT/im4p/ebec.im4p" \
         "$PLD_OUT/im4p/emexlogo.im4p" \
         "$PLD_OUT/im4p/ramdisk.im4p" \
-        "$PLD_OUT/im4p/linux.im4p"
+        "$PLD_OUT/im4p/linux.im4p" \
+        "$PLD_OUT/im4p/boot-manifest.im4p"
 
-    for name in ebss ebec emexlogo ramdisk linux; do
+    for name in ebss ebec emexlogo ramdisk linux boot-manifest; do
         "$IMG4" --ecid "$ECID" stitch "$KEYS" \
             "$PLD_OUT/im4p/$name.im4p" \
             "$PLD_OUT/im4m/restore.im4m" \
             "$PLD_OUT/img4/$name.img4"
     done
 }
+
+build_system() (
+    set -eu
+    ROOT=$BUILD/rootfs
+    PLD_OUT=$HERE/Build
+    EBOOT=$HERE/../eBoot/Build
+    IMG4=$EBOOT/tools/img4
+    ECID=$(cat "$EBOOT/ecid")
+    KEYS=${IMG4_KEYS:-$HOME/.emexlabs/img4}
+    NORMAL=$BUILD/linux-system
+    [ -d "$ROOT/usr" ] && [ -f "$ROOT/etc/fstab" ] || {
+        echo 'error: missing installed rootfs; run a full build first' >&2
+        exit 1
+    }
+    for name in llb eboot emexlogo; do
+        [ -s "$EBOOT/im4p/$name.im4p" ] || {
+            echo "error: missing firmware IM4P: $name" >&2; exit 1;
+        }
+    done
+    if [ "$(uname -s)" = Darwin ]; then
+        PATH="$(brew --prefix e2fsprogs)/sbin:$PATH"
+    fi
+    PATH=$PATH:/sbin:/usr/sbin
+    export PATH
+    for tool in mke2fs e2fsck python3; do
+        command -v "$tool" >/dev/null || { echo "error: missing $tool" >&2; exit 1; }
+    done
+    mkdir -p "$NORMAL" "$PLD_OUT/bin" "$PLD_OUT/im4p" "$PLD_OUT/im4m" "$PLD_OUT/img4/boot"
+    normal_make() {
+        HOSTCFLAGS="$KHOSTCFLAGS" $MAKE -C "$SRC/linux" O="$NORMAL" ARCH=emex64 LLVM="$EMEX64_LLVM/" CLANG_TARGET_FLAGS_emex64=emex64-linux-gnu HOSTCC="$HOSTCC" EXTRAVERSION="${LINUX_LOCALVERSION:-}" LOCALVERSION= "$@"
+    }
+    echo '== building installed Linux kernel'
+    cp "$BUILD/linux/.config" "$NORMAL/.config"
+    "$SRC/linux/scripts/config" --file "$NORMAL/.config" \
+        --disable SECURITY_IPE \
+        --set-str LSM capability \
+        --set-str INITRAMFS_SOURCE '' \
+        --set-str CMDLINE 'root=PARTLABEL=System rootfstype=ext4 rootwait rw quiet loglevel=0 systemd.show_status=false rd.systemd.show_status=false bootlogo'
+    normal_make olddefconfig
+    normal_make -j "$JOBS" vmlinux Image
+    "$EMEX64_LLVM/llvm-strip" --strip-debug -o "$PLD_OUT/bin/kernelcache.elf" "$NORMAL/vmlinux"
+    echo '== building installed ext4 system image (2 GiB)'
+    archive=$(mktemp "$BUILD/system-root.XXXXXX")
+    image=$(mktemp "$PLD_OUT/bin/System.XXXXXX")
+    trap 'rm -f "$archive" "$image"' EXIT
+    python3 - "$ROOT" "$NORMAL" "$archive" "$HERE/packages/base.list" "$BUILD/manifests/owners" <<'PY_SYSTEM'
+import io, pathlib, sys, tarfile
+root, normal, archive, base_list, owners = map(pathlib.Path, sys.argv[1:])
+
+packages = {
+    line.strip()
+    for line in base_list.read_text().splitlines()
+    if line.strip() and not line.lstrip().startswith('#')
+}
+
+excluded = set()
+selected = set()
+
+for line in owners.read_text().splitlines():
+    fields = line.split('\t')
+    if len(fields) < 2:
+        continue
+
+    path, package = fields[:2]
+    path = path.removeprefix('./').lstrip('/')
+
+    if path.startswith('usr/sbin/'):
+        path = 'usr/bin/' + path[len('usr/sbin/'):]
+
+    if package in packages:
+        selected.add(path)
+    else:
+        excluded.add(path)
+
+excluded -= selected
+replacements = {}
+def owner(info):
+    info.uid = info.gid = 0
+    info.uname = info.gname = 'root'
+    name = './' + info.name.removeprefix('./')
+    if name == './boot' or name.startswith('./boot/'):
+        return None
+    if name in replacements or name == './etc/fstab':
+        return None
+    if not info.isdir():
+        if name.removeprefix('./') in excluded:
+            return None
+    return info
+with tarfile.open(archive, 'w', format=tarfile.PAX_FORMAT) as tar:
+    tar.add(root, arcname='.', filter=owner)
+    fstab = (root / 'etc/fstab').read_text().replace('PARTLABEL=emex64-root', 'PARTLABEL=System')
+    data = fstab.encode()
+    entry = tarfile.TarInfo('./etc/fstab')
+    entry.mode = 0o644
+    entry.size = len(data)
+    tar.addfile(entry, io.BytesIO(data))
+    for name, path in replacements.items():
+        entry = tar.gettarinfo(str(path), arcname=name)
+        entry.uid = entry.gid = 0
+        entry.uname = entry.gname = 'root'
+        entry.mode = 0o644
+        with path.open('rb') as f:
+            tar.addfile(entry, f)
+PY_SYSTEM
+    stage=$(mktemp -d "$BUILD/system-stage.XXXXXX")
+    trap 'rm -rf "$stage"; rm -f "$archive" "$image"' EXIT
+
+    tar -xf "$archive" -C "$stage"
+
+    cp -a "$HERE/rootfs-gnu/." "$stage/"
+
+    # boot payloads live on the Firmware partition
+    rm -rf "$stage/boot"
+    mkdir -p "$stage/boot"
+    chmod 755 "$stage/boot"
+
+    # register only packages actually present in the filtered System image
+    python3 - "$stage" "$HERE/packages/base.list" "$BUILD/manifests" \
+        "$NORMAL/include/config/kernel.release" "${LINUX_VERSION#v}${LINUX_LOCALVERSION:-}" <<'PY_DPKG'
+import collections, pathlib, re, stat, sys
+
+stage, base_list, manifests, release_file = map(pathlib.Path, sys.argv[1:5])
+version_kernel = sys.argv[5]
+selected = {line.strip() for line in base_list.read_text().splitlines()
+            if line.strip() and not line.lstrip().startswith('#')}
+
+files = collections.defaultdict(set)
+for line in (manifests / 'owners').read_text().splitlines():
+    fields = line.split('\t')
+    if len(fields) != 3:
+        raise SystemExit('invalid package ownership record: ' + line)
+    path, package, _ = fields
+    if package not in selected:
+        continue
+    path = path.removeprefix('./').lstrip('/')
+    if path.startswith('usr/sbin/'):
+        path = 'usr/bin/' + path[len('usr/sbin/'):]
+    if not path or '..' in pathlib.PurePosixPath(path).parts:
+        raise SystemExit('invalid package path: ' + path)
+    if path == 'boot' or path.startswith(('boot/', 'var/lib/dpkg/')):
+        continue
+    target = stage / path
+    # Do not follow absolute symlinks into the build host.
+    if not target.parent.resolve().is_relative_to(stage.resolve()):
+        continue
+    try:
+        mode = target.lstat().st_mode
+    except FileNotFoundError:
+        continue
+    if not stat.S_ISDIR(mode):
+        files[package].add('/' + path)
+
+db = stage / 'var/lib/dpkg'
+info = db / 'info'
+import shutil
+if info.is_symlink():
+    raise SystemExit('unexpected symlink: ' + str(info))
+if info.exists():
+    shutil.rmtree(info)
+info.mkdir(parents=True)
+for directory in ('updates', 'triggers', 'alternatives'):
+    (db / directory).mkdir(exist_ok=True)
+(db / 'available').write_text('')
+for old in ('status-old',):
+    (db / old).unlink(missing_ok=True)
+
+records = []
+claimed = {}
+
+def register(name, version, paths, description, provides=None):
+    if not re.fullmatch(r'[a-z0-9][a-z0-9+.-]+', name):
+        raise SystemExit('invalid dpkg package name: ' + name)
+    if not re.fullmatch(r'(?:[0-9]+:)?[0-9][A-Za-z0-9.+:~\-]*', version):
+        raise SystemExit('invalid dpkg version for ' + name + ': ' + version)
+    size = 0
+    directories = {'/.'}
+    for path in sorted(paths):
+        previous = claimed.setdefault(path, name)
+        if previous != name:
+            raise SystemExit('ambiguous ownership: ' + path + ' (' + previous + ', ' + name + ')')
+        target = stage / path.lstrip('/')
+        if path != '/boot/kernelcache.img4':
+            size += target.lstat().st_size
+        directories.update(str(parent) for parent in pathlib.PurePosixPath(path).parents
+                           if str(parent) != '/')
+    fields = [f'Package: {name}', 'Status: install ok installed',
+              'Priority: optional', 'Section: misc',
+              f'Installed-Size: {(size + 1023) // 1024}',
+              'Maintainer: emexLabs <apt@emexlabs.org>',
+              'Architecture: emex64e', f'Version: {version}']
+    if provides:
+        fields.append('Provides: ' + provides)
+    fields.append('Description: ' + description)
+    records.append('\n'.join(fields))
+    (info / (name + '.list')).write_text('\n'.join(sorted(paths | directories)) + '\n')
+
+for name in sorted(files):
+    if not files[name]:
+        continue
+    version_file = manifests / (name + '.version')
+    if not version_file.is_file():
+        raise SystemExit('missing package version: ' + name)
+    register(name, version_file.read_text().strip(), files[name],
+             name + ' (Shira Linux factory package)')
+
+release = release_file.read_text().strip()
+module_root = stage / 'usr/lib/modules' / release
+kernel_paths = {'/boot/kernelcache.img4'}
+if module_root.is_dir():
+    for path in module_root.rglob('*'):
+        if path.is_symlink() or path.is_file():
+            key = '/' + path.relative_to(stage).as_posix()
+            if key not in claimed:
+                kernel_paths.add(key)
+register('linux-image-' + release, version_kernel, kernel_paths,
+         'Authenticated Shira Linux kernel (IMG4)', 'linux-image')
+(db / 'status').write_text('\n\n'.join(records) + '\n\n')
+print(f'== registered {len(records)} installed dpkg packages')
+missing = selected - files.keys()
+if missing:
+    print('== no installed manifest files for: ' + ', '.join(sorted(missing)))
+PY_DPKG
+
+    mke2fs -q -F -t ext4 -b 4096 -L System -m 0 \
+        -E root_owner=0:0 \
+        -d "$stage" "$image" 524288
+
+    e2fsck -fy "$image"
+    resize2fs -M "$image"
+
+    mv "$image" "$PLD_OUT/bin/System.ext4"
+    echo '== signing installed Linux payloads'
+    "$IMG4" pack krnl "Shira Linux $LINUX_VERSION Kernelcache" "$PLD_OUT/bin/kernelcache.elf" "$PLD_OUT/im4p/kernelcache.im4p"
+    "$IMG4" pack syst "Shira Linux System" "$PLD_OUT/bin/System.ext4" "$PLD_OUT/im4p/System.im4p"
+    for name in llb eboot emexlogo; do
+        cp "$EBOOT/im4p/$name.im4p" "$PLD_OUT/im4p/$name.im4p"
+    done
+    "$IMG4" --ecid "$ECID" manifest "$KEYS" \
+        "$PLD_OUT/im4m/boot.im4m" \
+        "$PLD_OUT/im4p/llb.im4p" \
+        "$PLD_OUT/im4p/eboot.im4p" \
+        "$PLD_OUT/im4p/emexlogo.im4p" \
+        "$PLD_OUT/im4p/kernelcache.im4p" \
+        "$PLD_OUT/im4p/System.im4p"
+    for name in llb eboot emexlogo kernelcache System; do
+        "$IMG4" --ecid "$ECID" stitch "$KEYS" \
+            "$PLD_OUT/im4p/$name.im4p" \
+            "$PLD_OUT/im4m/boot.im4m" \
+            "$PLD_OUT/img4/boot/$name.img4"
+    done
+)
 
 apply() {
     dir=$1 patch=$2
@@ -124,12 +401,12 @@ gnu_make4() {
     command -v "$1" >/dev/null 2>&1 && "$1" --version 2>/dev/null | head -1 | grep -Eq 'GNU Make ([4-9]|[1-9][0-9])\.'
 }
 
-if [ "${1:-}" = "--only-kernel" ]; then
+if [ "${1:-}" = "--only-kernel" ] || [ "${1:-}" = "--system-only" ]; then
     [ -f "$SRC/linux/Makefile" ] && [ -f "$BUILD/linux/.config" ] || {
         echo "error: run a full Linux build first" >&2
         exit 1
     }
-    [ -s "$HERE/Build/im4p/ramdisk.im4p" ] || {
+    [ "${1:-}" = "--system-only" ] || [ -s "$HERE/Build/im4p/ramdisk.im4p" ] || {
         echo "error: run --ramdisk-only first" >&2
         exit 1
     }
@@ -171,6 +448,16 @@ if [ "${1:-}" = "--only-kernel" ]; then
         cp "$DEFCONFIG" "$BUILD/linux/.defconfig.emex64"
     }
     configure_recovery_kernel
+    if [ "${1:-}" = "--system-only" ]; then
+        build_system
+        if [ -s "$HERE/Build/im4p/ramdisk.im4p" ] && [ -s "$BUILD/linux/vmlinux" ]; then
+            package_recovery
+            package_epsw
+        else
+            echo "== run --ramdisk-only and --epsw-only after building the recovery kernel"
+        fi
+        exit 0
+    fi
     echo "== rebuilding Linux $LINUX_VERSION kernel only"
     kmake -j "$JOBS" vmlinux
     package_recovery
@@ -199,6 +486,20 @@ build_ramdisk() {
 
     rm -rf "$RAMDISK"
     mkdir -p "$RAMDISK/usr/bin" "$RAMDISK/usr/sbin" "$RAMDISK/usr/lib"
+
+    echo "== building recoveryd"
+
+    "$GCC_PREFIX/bin/emex64e-linux-gnu-gcc" \
+        --sysroot="$BUILD/sysroot" \
+        -O2 -Wall -Wextra -pthread \
+        -I "$HERE/../eBoot/include" \
+        -I "$HERE/overlay/linux/include/uapi" \
+        "$HERE/recovery/recoveryd.c" \
+        "$HERE/recovery/restore_img4.c" \
+        "$HERE/../eBoot/src/loader/der.c" \
+        -o "$RAMDISK/usr/bin/recoveryd" -lcrypto
+
+    chmod 755 "$RAMDISK/usr/bin/recoveryd"
 
     awk -F '\t' '
         NR == FNR {
@@ -310,73 +611,46 @@ mount -t sysfs sysfs /sys
 mount -t tmpfs -o rw,nosuid,nodev,noexec,mode=1777 tmpfs /tmp
 mount -t tmpfs -o rw,nosuid,nodev,noexec,mode=0755 tmpfs /run
 
-log "waiting for NAND"
+log "configuring USB restore interface"
 
-for ((i = 0; i < 10; i++)); do
-    [ -b /dev/nand ] && break
-    sleep 1
-done
+mount -t configfs configfs /sys/kernel/config ||
+    fatal "Failed to mount configfs"
 
-[ -b /dev/nand ] || fatal "NAND not detected"
+GADGET=/sys/kernel/config/usb_gadget/shira
 
-log "partitioning NAND"
+mkdir -p "$GADGET" ||
+    fatal "Failed to create USB gadget"
 
-sfdisk --quiet --wipe always --wipe-partitions always /dev/nand \
-    >/dev/null <<'PARTITIONS'
-label: gpt
-size=64MiB, name="Firmware"
-size=2GiB, name="System"
-name="Data"
-PARTITIONS
+echo 0xe640 > "$GADGET/idVendor"
+echo 0x0004 > "$GADGET/idProduct"
+echo 0x0200 > "$GADGET/bcdUSB"
+echo 0x0100 > "$GADGET/bcdDevice"
 
-[ "$?" -eq 0 ] || fatal "NAND partitioning failed"
+mkdir -p "$GADGET/strings/0x409"
+echo "emexLabs" > "$GADGET/strings/0x409/manufacturer"
+echo "Shira Restore" > "$GADGET/strings/0x409/product"
 
-blockdev --rereadpt /dev/nand ||
-    fatal "Failed to reread partition table"
+mkdir -p "$GADGET/configs/c.1/strings/0x409"
+echo "Restore" > "$GADGET/configs/c.1/strings/0x409/configuration"
+echo 250 > "$GADGET/configs/c.1/MaxPower"
 
-log "waiting for NAND partitions"
+mkdir -p "$GADGET/functions/ffs.restore"
 
-for ((i = 0; i < 10; i++)); do
-    if [ -b /dev/nandp1 ] &&
-       [ -b /dev/nandp2 ] &&
-       [ -b /dev/nandp3 ]; then
-        break
-    fi
-    sleep 1
-done
+ln -s "$GADGET/functions/ffs.restore" \
+    "$GADGET/configs/c.1/ffs.restore"
 
-log "formatting NAND"
+mkdir -p /run/recovery-usb
 
-for part in 1 2 3; do
-    [ -b "/dev/nandp$part" ] ||
-        fatal "Missing NAND partition $part"
-done
+mount -t functionfs restore /run/recovery-usb ||
+    fatal "Failed to mount FunctionFS"
 
-mkfs.ext4 -q -F -L Firmware /dev/nandp1 >/dev/null ||
-    fatal "Firmware formatting failed"
+[ -e /run/recovery-usb/ep0 ] ||
+    fatal "FunctionFS ep0 missing"
 
-mkfs.ext4 -q -F -L System /dev/nandp2 >/dev/null ||
-    fatal "System formatting failed"
+log "starting recoveryd"
 
-mkfs.ext4 -q -F -L Data /dev/nandp3 >/dev/null ||
-    fatal "Data formatting failed"
-
-log "mounting firmware partition"
-
-mount -t ext4 -o rw,noexec,nosuid,nodev /dev/nandp1 /mnt ||
-    fatal "Firmware mount failed"
-
-log "NAND preparation complete"
-
-log "dropping into root shell for now"
-# for now this, later it will be recoveryd which will get
-# commands on how to perform the restore
-# it will use /tmp to download the payloads to and
-# /tmp will be none executable.
-while true; do
-    setsid -c -w /bin/zsh -i < /dev/ttyEboot0 >/dev/ttyEboot0 2>&1
-    sleep 1
-done
+/usr/bin/recoveryd --usb ||
+    fatal "recoveryd terminated"
 EOF
 
     chmod 755 "$RAMDISK/init"
@@ -1739,61 +2013,7 @@ chmod 755 "$ROOT/var/empty"
 mkdir -p "$ROOT/var/lib/dpkg/info" "$ROOT/var/lib/dpkg/updates" "$ROOT/var/lib/dpkg/triggers" \
     "$ROOT/var/lib/dpkg/alternatives" "$ROOT/etc/dpkg/dpkg.cfg.d"
 : > "$ROOT/var/lib/dpkg/available"
-: > "$ROOT/var/lib/dpkg/info/emex64-base.list"
-cat > "$ROOT/var/lib/dpkg/status" <<EOF
-Package: emex64-base
-Essential: yes
-Status: install ok installed
-Priority: required
-Section: admin
-Installed-Size: $(( $(du -sk "$ROOT" | cut -f1) ))
-Maintainer: Emex Labs <emexlabs.org>
-Architecture: emex64e
-Version: $(cat "$BUILD/linux/include/config/kernel.release")
-Provides: libc6 (= $GLIBC_VERSION), libc-bin (= $GLIBC_VERSION), libgcc-s1, libstdc++6,
- libssl3 (= $OPENSSL_VERSION), libssl3t64 (= $OPENSSL_VERSION), openssl (= $OPENSSL_VERSION),
- zlib1g (= 1:$ZLIB_VERSION), libzstd1 (= $ZSTD_VERSION), zstd (= $ZSTD_VERSION),
- liblzma5 (= $XZ_VERSION), xz-utils (= $XZ_VERSION), libbz2-1.0 (= $BZIP2_VERSION),
- bzip2 (= $BZIP2_VERSION), liblz4-1 (= $LZ4_VERSION), libxxhash0 (= $XXHASH_VERSION),
- libdb5.3t64 (= $BDB_VERSION), libmd0 (= $LIBMD_VERSION),
- libncursesw6 (= $NCURSES_VERSION), libtinfo6 (= $NCURSES_VERSION), ncurses-base,
- libsystemd0 (= $SYSTEMD_VERSION), libudev1 (= $SYSTEMD_VERSION), systemd (= $SYSTEMD_VERSION),
- systemd-sysv, udev (= $SYSTEMD_VERSION), dbus (= $DBUS_VERSION), libdbus-1-3 (= $DBUS_VERSION),
- libexpat1 (= $EXPAT_VERSION), libcap2 (= 1:$LIBCAP_VERSION), libcrypt1 (= 1:$LIBXCRYPT_VERSION),
- libblkid1 (= $UTIL_LINUX_VERSION), libmount1 (= $UTIL_LINUX_VERSION),
- libuuid1 (= $UTIL_LINUX_VERSION), libsmartcols1 (= $UTIL_LINUX_VERSION),
- libfdisk1 (= $UTIL_LINUX_VERSION), util-linux (= $UTIL_LINUX_VERSION), mount (= $UTIL_LINUX_VERSION),
- bash (= $GNU_BASH_VERSION), coreutils (= $COREUTILS_VERSION), findutils (= $FINDUTILS_VERSION),
- grep (= $GREP_VERSION), sed (= $SED_VERSION), diffutils (= $DIFFUTILS_VERSION),
- gzip (= $GZIP_VERSION), tar (= $TAR_VERSION), less (= $LESS_VERSION),
- login, passwd (= 1:$SHADOW_VERSION), sudo (= $SUDO_VERSION), procps (= 2:$PROCPS_VERSION), kbd (= $KBD_VERSION),
- iproute2 (= $IPROUTE2_VERSION), e2fsprogs (= $E2FSPROGS_VERSION), kmod (= $KMOD_VERSION),
- libkmod2 (= $KMOD_VERSION), openssh-client (= 1:$OPENSSH_VERSION),
- openssh-server (= 1:$OPENSSH_VERSION), curl (= $CURL_VERSION), libcurl4t64 (= $CURL_VERSION),
- wget (= $WGET_VERSION), inetutils-telnet (= 2:$INETUTILS_VERSION), ca-certificates,
- nano (= $NANO_VERSION), zsh (= $ZSH_VERSION), htop (= $HTOP_VERSION),
- dpkg (= $DPKG_VERSION), apt (= $APT_VERSION), libapt-pkg7.0 (= $APT_VERSION),
- apt-utils (= $APT_VERSION)
-Description: the emex64 base system
- Everything linux/build.sh put on the root file system: glibc, systemd,
- the GNU tools, OpenSSH, dpkg, APT and the rest. Packages from the
- repository depend on what it provides.
-
-EOF
-{
-    sed -n '/^Package:/p' "$KPKG/DEBIAN/control"
-    echo "Status: install ok installed"
-    sed -n '/^Package:/!{/^Description:/,$!p}' "$KPKG/DEBIAN/control"
-    echo "Installed-Size: $(du -sk "$KPKG/boot" "$KPKG/usr" | awk '{ n += $1 } END { print n }')"
-    sed -n '/^Description:/,$p' "$KPKG/DEBIAN/control"
-    echo
-} >> "$ROOT/var/lib/dpkg/status"
-(echo /.; cd "$KPKG" && find ./boot ./usr | sed 's|^\.||' | LC_ALL=C sort) \
-    > "$ROOT/var/lib/dpkg/info/$KIMAGE.list"
-for script in postinst prerm postrm; do
-    cp "$KPKG/DEBIAN/$script" "$ROOT/var/lib/dpkg/info/$KIMAGE.$script"
-    chmod 755 "$ROOT/var/lib/dpkg/info/$KIMAGE.$script"
-done
+: > "$ROOT/var/lib/dpkg/status"
 mkdir -p "$ROOT/var/lib/apt/lists/partial" "$ROOT/var/lib/apt/mirrors/partial" \
     "$ROOT/var/lib/apt/periodic" "$ROOT/var/cache/apt/archives/partial" "$ROOT/var/log/apt" \
     "$ROOT/etc/apt/apt.conf.d" "$ROOT/etc/apt/preferences.d" "$ROOT/etc/apt/sources.list.d" \
@@ -1825,4 +2045,6 @@ for p in usr/bin/passwd usr/bin/su usr/bin/chsh usr/bin/chfn usr/bin/newgrp \
 done
 
 # Create boot payloads
+build_system
 build_ramdisk
+package_epsw

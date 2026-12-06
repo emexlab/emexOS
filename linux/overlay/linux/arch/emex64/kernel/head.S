@@ -8,17 +8,11 @@
 #include <asm/page.h>
 #include <asm/pgtable-bits.h>
 #include <asm/thread_info.h>
-#include "efi-header.S"
+
 #define EARLY_PTES	(EARLY_MAP >> PAGE_SHIFT)
 #define EARLY_PMDS	(EARLY_PTES / 1024)
 #define PTE_KERNEL	(_PAGE_PRESENT | _PAGE_ACCESSED | _PAGE_DIRTY | _PAGE_READ | _PAGE_WRITE | _PAGE_EXEC)
 #define PTE_MMIO	(_PAGE_PRESENT | _PAGE_ACCESSED | _PAGE_DIRTY | _PAGE_READ | _PAGE_WRITE | _PAGE_MMIO)
-
-.macro eboot_uart address, character
-	mov r4, \address
-	mov r5, \character
-	stq r4, r5
-.endm
 
 .macro call_setup_traps
 	mov r1, 0
@@ -29,9 +23,26 @@
 	cmov CR_STAT, r1
 .endm
 	__HEAD
-	__EFI_PE_HEADER
 ENTRY(_start)
-	eboot_uart 0x0020000000008000, 65
+
+	/* copy optional eBoot handoff before clobbering r1 */
+	bz r1, .Leboot_info_done@pcrel
+
+	/* checking magic of eboot_info header */
+	ldq r2, r1
+	cmp r2, 0x4F464E49544F4245
+	bne .Leboot_info_done@pcrel
+
+	/* checking version of eboot_info header */
+	ldq r2, [r1 + 8]
+	cmp r2, 2					/* v1 doesn't exist anymore */
+	blt .Leboot_info_done@pcrel
+
+	/* copying eboot_info */
+	add r2, pc, emex64_eboot_info@pcrel
+    cpym r2, r1, 240
+
+.Leboot_info_done:
 	add r1, pc, emex64_boot_info@pcrel
 	mov r2, 512
 
@@ -43,7 +54,6 @@ ENTRY(_start)
 
 .Lbootinfo_copy:
     cpym r1, r0, r2
-	eboot_uart 0x0020000000008000, 66
 	add r1, pc, early_pte@pcrel
 	mov r2, 0
 1:	shl r3, r2, _PAGE_PFN_SHIFT
@@ -78,14 +88,7 @@ ENTRY(_start)
 	stq r1, r3
 	stq [r1 + 512 * 8], r3
 
-	/* Keep the original identity map.  For a kernel loaded at a
-	 * different physical address, build a separate higher-half alias
-	 * for the linked kernel range.  Do not shift the whole direct map.
-	 * r6 flags this temporary eBoot mapping until .Lvirt.
-	 */
-	mov r6, 0
 #ifdef CONFIG_RANDOMIZE_BASE
-	/* An already-relocated KASLR image follows the original path. */
 	add r1, pc, emex64_kaslr_offset@pcrel
 	ldq r5, r1
 	bz r5, .Leboot_check@pcrel
@@ -167,11 +170,9 @@ ENTRY(_start)
 	or r3, r3, _PAGE_TABLE
 	add r1, pc, trampoline_pg_dir@pcrel
 	stq [r1 + 512 * 8], r3
-	mov r6, 1
 	b .Leboot_map_done@pcrel
 
 .Leboot_bad_map:
-	eboot_uart 0x0020000000008000, 69
 .Leboot_bad_halt:
 	hlt
 	b .Leboot_bad_halt@pcrel
@@ -207,20 +208,14 @@ ENTRY(_start)
 	shr r3, r1, PAGE_SHIFT
 	shl r3, r3, 8
 	or r3, r3, PTB_ON
-	eboot_uart 0x0020000000008000, 67
 	cmov CR_PTB, r3
 	mov r1, .Lvirt
 	b r1
 .Lvirt:
-    bz r6, .Leboot_normal_virt@pcrel
-    eboot_uart (EMEX64_MMIO_VA + 0x8000), 68
-.Leboot_normal_virt:
-	eboot_uart (EMEX64_MMIO_VA + 0x8000), 70
-	mov sp, init_thread_union + THREAD_SIZE - 8
+    mov sp, init_thread_union + THREAD_SIZE - 8
 	mov fp, 0
 	mov tp, init_task
 	call_setup_traps
-	eboot_uart (EMEX64_MMIO_VA + 0x8000), 71
 #ifdef CONFIG_RANDOMIZE_BASE
 	ldq r1, emex64_kaslr_offset
 	bz r1, 7f@pcrel
@@ -248,10 +243,8 @@ ENTRY(_start)
 	cmov CR_PAC, r1
 5:
 #endif
-	eboot_uart (EMEX64_MMIO_VA + 0x8000), 72
 	mov r0, emex64_boot_info
 	bl setup_boot_info@plt
-	eboot_uart (EMEX64_MMIO_VA + 0x8000), 73
 	bl start_kernel@plt
 3:	hlt
 	b 3b@pcrel
