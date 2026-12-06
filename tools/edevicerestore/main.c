@@ -34,6 +34,36 @@
 #include "recovery.h"
 #include "restore.h"
 
+enum: uint8_t {
+    RM_COM,
+    RM_CMD,
+};
+
+typedef struct {
+    uint8_t type;
+    const char *payload;
+} restore_mode_step_t;
+
+restore_mode_step_t restore_mode_steps[] = {
+    { RM_COM, "RestoreBootManifest" },
+    { RM_CMD, "boot-manifest" },
+
+    /* "'Let there be light.' That's, uh... God. I was quoting God." - Wheatley */
+    { RM_COM, "RestoreLogo" },
+    { RM_CMD, "setpicture 0" },
+
+    /* yesh~~ */
+    { RM_COM, "RestoreRamDisk" },
+    { RM_CMD, "ramdisk" },
+
+    /* boot that bootie bitch up */
+    { RM_COM, "RestoreKernelCache" },
+    { RM_CMD, "boot-args quiet loglevel=0 restore-ui" },
+    { RM_CMD, "bootx" },
+};
+
+#define RM_STEPS    (sizeof(restore_mode_steps) / sizeof(restore_mode_step_t))
+
 int main(int argc, char *argv[])
 {
     if(argc < 2)
@@ -170,70 +200,26 @@ int main(int argc, char *argv[])
     /**
      * Recovery Mode -> Restore Mode
      **/
-    err = edr_upload_epsw_component(client, epsw, manifest, "RestoreBootManifest");
-    if(err != IRECV_E_SUCCESS)
+    for(uint8_t i = 0; i < RM_STEPS; i++)
     {
-        fprintf(stderr, "ERROR: failed sending RestoreBootManifest to device: %s\n", irecv_strerror(err));
-        goto fail_close_device;
-    }
-
-    err = irecv_send_command(client, "boot-manifest");
-    if(err != IRECV_E_SUCCESS)
-    {
-        fprintf(stderr, "ERROR: couldn't send command: %s\n", irecv_strerror(err));
-        goto fail_close_device;
-    }
-    
-    err = edr_upload_epsw_component(client, epsw, manifest, "RestoreLogo");
-    if(err != IRECV_E_SUCCESS)
-    {
-        fprintf(stderr, "ERROR: failed sending RestoreLogo to device: %s\n", irecv_strerror(err));
-        goto fail_close_device;
-    }
-
-    /* "'Let there be light.' That's, uh... God. I was quoting God." - Wheatley */
-    err = irecv_send_command(client, "setpicture 0");
-    if(err != IRECV_E_SUCCESS)
-    {
-        fprintf(stderr, "ERROR: couldn't send command: %s\n", irecv_strerror(err));
-        goto fail_close_device;
-    }
-
-    /* yesh~~ */
-    err = edr_upload_epsw_component(client, epsw, manifest, "RestoreRamDisk");
-    if(err != IRECV_E_SUCCESS)
-    {
-        fprintf(stderr, "ERROR: failed sending RestoreLogo to device: %s\n", irecv_strerror(err));
-        goto fail_close_device;
-    }
-
-    err = irecv_send_command(client, "ramdisk");
-    if(err != IRECV_E_SUCCESS)
-    {
-        fprintf(stderr, "ERROR: couldn't send command: %s\n", irecv_strerror(err));
-        goto fail_close_device;
-    }
-
-    /* boot that bootie bitch up */
-    err = edr_upload_epsw_component(client, epsw, manifest, "RestoreKernelCache");
-    if(err != IRECV_E_SUCCESS)
-    {
-        fprintf(stderr, "ERROR: failed sending RestoreLogo to device: %s\n", irecv_strerror(err));
-        goto fail_close_device;
-    }
-
-    err = irecv_send_command(client, "boot-args quiet loglevel=0 restore-ui");
-    if(err != IRECV_E_SUCCESS)
-    {
-        fprintf(stderr, "ERROR: couldn't send command: %s\n", irecv_strerror(err));
-        goto fail_close_device;
-    }
-
-    err = irecv_send_command(client, "bootx");
-    if(err != IRECV_E_SUCCESS)
-    {
-        fprintf(stderr, "ERROR: couldn't send command: %s\n", irecv_strerror(err));
-        goto fail_close_device;
+        if(restore_mode_steps[i].type == RM_COM)
+        {
+            err = edr_upload_epsw_component(client, epsw, manifest, restore_mode_steps[i].payload);
+            if(err != IRECV_E_SUCCESS)
+            {
+                fprintf(stderr, "ERROR: failed sending %s to device: %s\n", restore_mode_steps[i].payload, irecv_strerror(err));
+                goto fail_close_device;
+            }
+        }
+        else if(restore_mode_steps[i].type == RM_CMD)
+        {
+            err = irecv_send_command(client, restore_mode_steps[i].payload);
+            if(err != IRECV_E_SUCCESS)
+            {
+                fprintf(stderr, "ERROR: couldn't send command '%s': %s\n", restore_mode_steps[i].payload, irecv_strerror(err));
+                goto fail_close_device;
+            }
+        }
     }
 
     /* and closing the libirecovery device */
