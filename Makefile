@@ -96,7 +96,7 @@ run-dfu-verbose: all $(NVRAM_TOOL)
 	$(NVRAM_TOOL) -f "$(NVRAM)" boot-args=-v
 	$(EMEX64VM) --bootrom $(FIRMWARE) --ecid $$(cat $(ECID)) --display on --display:resolution 800 600 -m:gb 2
 
-Build/linux.img4:
+Build/Shira_Linux_1.0.0_1A1_Restore.epsw:
 	linux/build.sh
 
 Build/irecovery/bin/irecovery:
@@ -114,11 +114,11 @@ run-recovery: all $(NVRAM_TOOL) Build/irecovery/bin/irecovery
 
 # linux
 
-run-dfu-linux-verbose: all $(NVRAM_TOOL) Build/irecovery/bin/irecovery Build/linux.img4
+run-dfu-linux-verbose: all $(NVRAM_TOOL) Build/irecovery/bin/irecovery Build/Shira_Linux_1.0.0_1A1_Restore.epsw
 	$(NVRAM_TOOL) -f "$(NVRAM)" boot-args=-v
 	sh ./bootl.sh
 
-run-dfu-linux: all $(NVRAM_TOOL) Build/irecovery/bin/irecovery Build/linux.img4
+run-dfu-linux: all $(NVRAM_TOOL) Build/irecovery/bin/irecovery Build/Shira_Linux_1.0.0_1A1_Restore.epsw
 	$(NVRAM_TOOL) -f "$(NVRAM)" boot-args=
 	sh ./bootl.sh
 
