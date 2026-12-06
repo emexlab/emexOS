@@ -82,9 +82,9 @@ const struct irecv_device_info *edr_wait_on_client(irecv_client_t *client,
      * comments may look like AI, but they disagreed and
      * I have now the joy of my life)
      */
-    for(int count = 0; count < 10; count++)
+    for(int count = 0; count < 80; count++)
     {
-        sleep(1);
+        usleep(125000);
         err = irecv_open_with_ecid(client, ecid);
         if(err == IRECV_E_SUCCESS)
         {
