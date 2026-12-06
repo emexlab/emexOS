@@ -66,7 +66,7 @@ log "starting a emex64vm in DFU mode"
     >/dev/null 2>&1 &
 VM_PID=$!
 
-$HERE/tools/epsw/edevicerecovery.py --erase --reboot $HERE/Build/Shira_1.0.0_1A1_Restore.epsw
+Build/edevicerestore $HERE/Build/Shira_1.0.0_1A1_Restore.epsw
 
 wait "$VM_PID"
 VM_PID=

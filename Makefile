@@ -75,7 +75,7 @@ eboot: $(KERNELCACHE_IM4P)
 $(NVRAM_TOOL): tools/nvram/main.c $(EBOOT)/src/nvram.c | Build
 	cc -O2 -Wall -I$(EBOOT)/include -o $@ tools/nvram/main.c $(EBOOT)/src/nvram.c
 
-$(EDEVICERESTORE_TOOL): tools/edevicerestore/*.c | Build
+$(EDEVICERESTORE_TOOL): tools/edevicerestore/*.c | Build Build/irecovery/bin/irecovery
 	cc -O2 -Wall $(IRECOVERY_CFLAGS) -o $@ tools/edevicerestore/*.c $(IRECOVERY_LDFLAGS) $(EDEVICERESTORE_CFLAGS) $(EDEVICERESTORE_LIBS)
 
 $(EMEX64_LLVM)/clang:
@@ -126,11 +126,11 @@ run-recovery: all $(NVRAM_TOOL) Build/irecovery/bin/irecovery
 
 # linux
 
-run-dfu-linux-verbose: all $(NVRAM_TOOL) Build/irecovery/bin/irecovery Build/Shira_Linux_1.0.0_1A1_Restore.epsw
+run-dfu-linux-verbose: all $(NVRAM_TOOL) $(EDEVICERESTORE_TOOL) Build/Shira_Linux_1.0.0_1A1_Restore.epsw
 	$(NVRAM_TOOL) -f "$(NVRAM)" boot-args=-v
 	sh ./bootl.sh
 
-run-dfu-linux: all $(NVRAM_TOOL) Build/irecovery/bin/irecovery Build/Shira_Linux_1.0.0_1A1_Restore.epsw
+run-dfu-linux: all $(NVRAM_TOOL) $(EDEVICERESTORE_TOOL) Build/Shira_Linux_1.0.0_1A1_Restore.epsw
 	$(NVRAM_TOOL) -f "$(NVRAM)" boot-args=
 	sh ./bootl.sh
 
