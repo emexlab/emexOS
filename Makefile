@@ -131,3 +131,4 @@ clean-all: clean
 	rm -rf $(EMEXTOOLCHAIN)/llvm/build
 	rm -rf $(EMEXTOOLCHAIN)/llvm/install
 	rm -rf $(EMEXTOOLCHAIN)/llvm/llvm-project
+	rm -rf linux/Build linux/build-gnu linux/debs linux/src
