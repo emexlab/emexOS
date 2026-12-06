@@ -242,6 +242,19 @@ int main(int argc, char *argv[])
         goto fail;
     }
 
+    edr_restore_connection_t *connection = NULL;
+    if(edr_restore_start_receiver(&connection, restore_client) != 0)
+    {
+        fprintf(stderr, "ERROR: couldn't start receiver\n");
+        libusb_release_interface(restore_client, 0);
+        libusb_close(restore_client);
+        goto fail;
+    }
+
+    edr_restore_send_command(restore_client, "GetDeviceInfo");
+
+    edr_restore_stop_receiver(&connection);
+
     zip_close(epsw);
     return 0;
 

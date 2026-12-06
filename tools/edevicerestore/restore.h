@@ -27,7 +27,16 @@
 #include <libusb.h>
 #include "epsw.h"
 
+typedef struct edr_restore_connection edr_restore_connection_t;
+
 libusb_device_handle *edr_wait_on_restore(libusb_context *ctx);
 int edr_restore_send(libusb_device_handle *client, const void *data, int size);
+
+int edr_restore_send_command(libusb_device_handle *client, const char *command);
+
+int edr_restore_receive(libusb_device_handle *client, void *buffer, int size, int *received);
+
+int edr_restore_start_receiver(edr_restore_connection_t **connection, libusb_device_handle *client);
+void edr_restore_stop_receiver(edr_restore_connection_t **connection);
 
 #endif /* EDEVICRESTORE_RESTORE_H */

@@ -21,7 +21,13 @@
  */
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <unistd.h>
+#include <pthread.h>
+#include <stdbool.h>
+#include <stdatomic.h>
+#include <string.h>
+#include <errno.h>
 #include "restore.h"
 
 #define EDR_RESTORE_VID 0xe640
@@ -30,6 +36,12 @@
 #define EDR_RESTORE_IN  0x82
 
 #define EDR_USB_TIMEOUT 5000
+
+typedef struct edr_restore_connection {
+    libusb_device_handle *client;
+    pthread_t receiver;
+    atomic_bool running;
+} edr_restore_connection_t;
 
 /* USB is horrible~ */
 libusb_device_handle *edr_wait_on_restore(libusb_context *ctx)
@@ -122,4 +134,71 @@ int edr_restore_send_command(libusb_device_handle *client,
     return edr_restore_send(client, buffer, size);
 }
 
+int edr_restore_receive(libusb_device_handle *client,
+                        void *buffer,
+                        int size,
+                        int *received)
+{
+    *received = 0;
 
+    return libusb_bulk_transfer(client, EDR_RESTORE_IN, buffer, size, received, EDR_USB_TIMEOUT);
+}
+
+static void *edr_restore_receiver(void *arg)
+{
+    edr_restore_connection_t *connection = arg;
+    unsigned char buffer[4096];
+
+    while(atomic_load(&connection->running))
+    {
+        int received = 0;
+        int err = libusb_bulk_transfer(connection->client, EDR_RESTORE_IN, buffer, sizeof(buffer), &received, 250);
+        if(received > 0)
+        {
+            fwrite(buffer, 1, received, stdout);
+            fflush(stdout);
+        }
+
+        if(err == LIBUSB_ERROR_TIMEOUT)
+        {
+            continue;
+        }
+
+        if(err != LIBUSB_SUCCESS)
+        {
+            fprintf(stderr, "ERROR: Restore USB: %s\n", libusb_error_name(err));
+            break;
+        }
+    }
+
+    atomic_store(&connection->running, false);
+    return NULL;
+}
+
+int edr_restore_start_receiver(edr_restore_connection_t **connection,
+                               libusb_device_handle *client)
+{
+    *connection = malloc(sizeof(edr_restore_connection_t));
+    if(connection == NULL)
+    {
+        return ENOMEM;
+    }
+
+    (*connection)->client = client;
+
+    atomic_init(&(*connection)->running, true);
+
+    int err = pthread_create(&(*connection)->receiver, NULL, edr_restore_receiver, *connection);
+    if(err != 0)
+    {
+        atomic_store(&(*connection)->running, false);
+    }
+
+    return err;
+}
+
+void edr_restore_stop_receiver(edr_restore_connection_t **connection)
+{
+    atomic_store(&(*connection)->running, false);
+    pthread_join((*connection)->receiver, NULL);
+}
