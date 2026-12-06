@@ -19,8 +19,11 @@ FIRMWARE := $(EBOOT_BUILD)/img4/securerom.img
 DISK := $(EBOOT_BUILD)/disk.img
 NVRAM := $(FIRMWARE).nvram
 NVRAM_TOOL := Build/nvram
+
 EDEVICERESTORE_TOOL := Build/edevicerestore
 EDEVICERESTORE_SRC := tools/edevicerestore/*.c
+EDEVICERESTORE_CFLAGS := $(shell pkg-config --cflags libzip libplist-2.0 libcrypto)
+EDEVICERESTORE_LIBS := $(shell pkg-config --libs libzip libplist-2.0 libcrypto)
 
 IRECOVERY := $(PROJECT_ROOT)/Build/irecovery
 IRECOVERY_CFLAGS := -I$(IRECOVERY)/include
@@ -73,7 +76,7 @@ $(NVRAM_TOOL): tools/nvram/main.c $(EBOOT)/src/nvram.c | Build
 	cc -O2 -Wall -I$(EBOOT)/include -o $@ tools/nvram/main.c $(EBOOT)/src/nvram.c
 
 $(EDEVICERESTORE_TOOL): tools/edevicerestore/main.c | Build
-	cc -O2 -Wall $(IRECOVERY_CFLAGS) -o $@ tools/edevicerestore/main.c $(IRECOVERY_LDFLAGS)
+	cc -O2 -Wall $(IRECOVERY_CFLAGS) -o $@ tools/edevicerestore/main.c $(IRECOVERY_LDFLAGS) $(EDEVICERESTORE_CFLAGS)
 
 $(EMEX64_LLVM)/clang:
 	$(EMEXTOOLCHAIN)/llvm/build.sh
