@@ -19,6 +19,12 @@ FIRMWARE := $(EBOOT_BUILD)/img4/securerom.img
 DISK := $(EBOOT_BUILD)/disk.img
 NVRAM := $(FIRMWARE).nvram
 NVRAM_TOOL := Build/nvram
+EDEVICERESTORE_TOOL := Build/edevicerestore
+EDEVICERESTORE_SRC := tools/edevicerestore/*.c
+
+IRECOVERY := $(PROJECT_ROOT)/Build/irecovery
+IRECOVERY_CFLAGS := -I$(IRECOVERY)/include
+IRECOVERY_LDFLAGS := -L$(IRECOVERY)/lib -Wl,-rpath,$(IRECOVERY)/lib -lirecovery-1.0
 
 KERNEL_CFLAGS := --target=emex64-unknown-elf -ffreestanding -fno-builtin -fno-stack-protector -O2 -Wall -fno-jump-tables -Isnu -I$(EBOOT)/include -I$(EBOOT_BUILD)/include -I$(EMEXTOOLCHAIN)/EmexToolchain/include/public -fPIC -fvisibility=hidden
 KERNEL_LDFLAGS := -shared -Bsymbolic -z max-page-size=0x1000 -e _start -T snu/kernelcache.lds
@@ -65,6 +71,9 @@ eboot: $(KERNELCACHE_IM4P)
 
 $(NVRAM_TOOL): tools/nvram/main.c $(EBOOT)/src/nvram.c | Build
 	cc -O2 -Wall -I$(EBOOT)/include -o $@ tools/nvram/main.c $(EBOOT)/src/nvram.c
+
+$(EDEVICERESTORE_TOOL): tools/edevicerestore/main.c | Build
+	cc -O2 -Wall $(IRECOVERY_CFLAGS) -o $@ tools/edevicerestore/main.c $(IRECOVERY_LDFLAGS)
 
 $(EMEX64_LLVM)/clang:
 	$(EMEXTOOLCHAIN)/llvm/build.sh
