@@ -72,7 +72,7 @@ package_recovery() {
     echo "== packing recovery kernelcache"
 
     "$IMG4" pack rkrn \
-        "Shira $LINUX_VERSION$LINUX_LOCALVERSION-lts Recovery Kernelcache" \
+        "Shira $LINUX_VERSION${LINUX_LOCALVERSION:-}-lts Recovery Kernelcache" \
         "$PLD_OUT/bin/linux.elf" \
         "$PLD_OUT/im4p/linux.im4p"
 
