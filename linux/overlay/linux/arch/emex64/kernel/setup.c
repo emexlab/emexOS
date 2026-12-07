@@ -1831,11 +1831,15 @@ void __init setup_arch(char **cmdline_p)
     init_mm.end_data = (unsigned long)_edata;
     init_mm.brk = (unsigned long)_end;
     strscpy(boot_command_line, CONFIG_CMDLINE, COMMAND_LINE_SIZE);
+
+    #ifndef CONFIG_EMEX64_SSV
     if(b->cmdline)
     {
         strlcat(boot_command_line, " ", COMMAND_LINE_SIZE);
         strlcat(boot_command_line, b->cmdline, COMMAND_LINE_SIZE);
     }
+    #endif /* CONFIG_EMEX64_SSV */
+
     *cmdline_p = boot_command_line;
     emex64_display = !recovery && b->fb_base && b->gpu_regs &&
                      b->fb_width && b->fb_height;

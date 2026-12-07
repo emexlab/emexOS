@@ -128,16 +128,24 @@ build_system() (
             EXTRAVERSION="${LINUX_LOCALVERSION:-}" \
             LOCALVERSION= "$@"
     )
-    echo '== building installed Linux kernel'
+    echo '== configuring installed Linux kernel'
+
     cp "$BUILD/linux/.config" "$NORMAL/.config"
+
     "$SRC/linux/scripts/config" --file "$NORMAL/.config" \
         --disable SECURITY_IPE \
+        --enable MD \
+        --enable BLK_DEV_DM \
+        --enable DM_INIT \
+        --enable DM_VERITY \
+        --enable CRYPTO_SHA256 \
+        --enable EMEX64_SSV \
         --set-str LSM capability \
-        --set-str INITRAMFS_SOURCE '' \
-        --set-str CMDLINE 'root=PARTLABEL=System rootfstype=ext4 rootwait rw quiet loglevel=0 systemd.show_status=false rd.systemd.show_status=false bootlogo'
+        --set-str INITRAMFS_SOURCE ''
+
     normal_make olddefconfig
-    normal_make -j "$JOBS" vmlinux Image
-    "$EMEX64_LLVM/llvm-strip" --strip-debug -o "$PLD_OUT/bin/kernelcache.elf" "$NORMAL/vmlinux"
+    normal_make prepare
+
     echo '== building installed ext4 system image (2 GiB)'
     archive=$(mktemp "$BUILD/system-root.XXXXXX")
     image=$(mktemp "$PLD_OUT/bin/System.XXXXXX")
@@ -208,124 +216,98 @@ PY_SYSTEM
 
     cp -a "$HERE/rootfs-gnu/." "$stage/"
 
+    mkdir -p "$stage/mnt/Firmware"
+    mkdir -p "$stage/mnt/System"
+    mkdir -p "$stage/mnt/Data"
+
+    while read -r target source; do
+        case "$target" in
+            ''|\#*) continue ;;
+        esac
+
+        mkdir -p "$stage$target"
+
+    done < "$stage/usr/share/firmlinks"
+
+    chmod 755 "$stage/usr/lib/systemd/system-generators/emex64-firmlink-generator"
+
     # boot payloads live on the Firmware partition
     rm -rf "$stage/boot"
     mkdir -p "$stage/boot"
     chmod 755 "$stage/boot"
 
-    # register only packages actually present in the filtered System image
-    python3 - "$stage" "$HERE/packages/base.list" "$BUILD/manifests" \
-        "$NORMAL/include/config/kernel.release" "${LINUX_VERSION#v}${LINUX_LOCALVERSION:-}" <<'PY_DPKG'
-import collections, pathlib, re, stat, sys
+    rm -rf \
+        "$stage/etc/apt" \
+        "$stage/etc/dpkg" \
+        "$stage/var/lib/apt" \
+        "$stage/var/lib/dpkg" \
+        "$stage/var/cache/apt" \
+        "$stage/var/log/apt" \
+        "$stage/usr/share/apt" \
+        "$stage/usr/share/dpkg" \
+        "$stage/usr/lib/apt" \
+        "$stage/usr/lib/dpkg"
+    
+    echo '== provisioning system accounts'
+    python3 "$HOST_DIR/sysusers.py" "$stage"
 
-stage, base_list, manifests, release_file = map(pathlib.Path, sys.argv[1:5])
-version_kernel = sys.argv[5]
-selected = {line.strip() for line in base_list.read_text().splitlines()
-            if line.strip() and not line.lstrip().startswith('#')}
-
-files = collections.defaultdict(set)
-for line in (manifests / 'owners').read_text().splitlines():
-    fields = line.split('\t')
-    if len(fields) != 3:
-        raise SystemExit('invalid package ownership record: ' + line)
-    path, package, _ = fields
-    if package not in selected:
-        continue
-    path = path.removeprefix('./').lstrip('/')
-    if path.startswith('usr/sbin/'):
-        path = 'usr/bin/' + path[len('usr/sbin/'):]
-    if not path or '..' in pathlib.PurePosixPath(path).parts:
-        raise SystemExit('invalid package path: ' + path)
-    if path == 'boot' or path.startswith(('boot/', 'var/lib/dpkg/')):
-        continue
-    target = stage / path
-    # Do not follow absolute symlinks into the build host.
-    if not target.parent.resolve().is_relative_to(stage.resolve()):
-        continue
-    try:
-        mode = target.lstat().st_mode
-    except FileNotFoundError:
-        continue
-    if not stat.S_ISDIR(mode):
-        files[package].add('/' + path)
-
-db = stage / 'var/lib/dpkg'
-info = db / 'info'
-import shutil
-if info.is_symlink():
-    raise SystemExit('unexpected symlink: ' + str(info))
-if info.exists():
-    shutil.rmtree(info)
-info.mkdir(parents=True)
-for directory in ('updates', 'triggers', 'alternatives'):
-    (db / directory).mkdir(exist_ok=True)
-(db / 'available').write_text('')
-for old in ('status-old',):
-    (db / old).unlink(missing_ok=True)
-
-records = []
-claimed = {}
-
-def register(name, version, paths, description, provides=None):
-    if not re.fullmatch(r'[a-z0-9][a-z0-9+.-]+', name):
-        raise SystemExit('invalid dpkg package name: ' + name)
-    if not re.fullmatch(r'(?:[0-9]+:)?[0-9][A-Za-z0-9.+:~\-]*', version):
-        raise SystemExit('invalid dpkg version for ' + name + ': ' + version)
-    size = 0
-    directories = {'/.'}
-    for path in sorted(paths):
-        previous = claimed.setdefault(path, name)
-        if previous != name:
-            raise SystemExit('ambiguous ownership: ' + path + ' (' + previous + ', ' + name + ')')
-        target = stage / path.lstrip('/')
-        if path != '/boot/kernelcache.img4':
-            size += target.lstat().st_size
-        directories.update(str(parent) for parent in pathlib.PurePosixPath(path).parents
-                           if str(parent) != '/')
-    fields = [f'Package: {name}', 'Status: install ok installed',
-              'Priority: optional', 'Section: misc',
-              f'Installed-Size: {(size + 1023) // 1024}',
-              'Maintainer: emexLabs <apt@emexlabs.org>',
-              'Architecture: emex64e', f'Version: {version}']
-    if provides:
-        fields.append('Provides: ' + provides)
-    fields.append('Description: ' + description)
-    records.append('\n'.join(fields))
-    (info / (name + '.list')).write_text('\n'.join(sorted(paths | directories)) + '\n')
-
-for name in sorted(files):
-    if not files[name]:
-        continue
-    version_file = manifests / (name + '.version')
-    if not version_file.is_file():
-        raise SystemExit('missing package version: ' + name)
-    register(name, version_file.read_text().strip(), files[name],
-             name + ' (Shira factory package)')
-
-release = release_file.read_text().strip()
-module_root = stage / 'usr/lib/modules' / release
-kernel_paths = {'/boot/kernelcache.img4'}
-if module_root.is_dir():
-    for path in module_root.rglob('*'):
-        if path.is_symlink() or path.is_file():
-            key = '/' + path.relative_to(stage).as_posix()
-            if key not in claimed:
-                kernel_paths.add(key)
-register('linux-image-' + release, version_kernel, kernel_paths,
-         'Authenticated Shira kernel (IMG4)', 'linux-image')
-(db / 'status').write_text('\n\n'.join(records) + '\n\n')
-print(f'== registered {len(records)} installed dpkg packages')
-missing = selected - files.keys()
-if missing:
-    print('== no installed manifest files for: ' + ', '.join(sorted(missing)))
-PY_DPKG
 
     mke2fs -q -F -t ext4 -b 4096 -L System -m 0 \
         -E root_owner=0:0 \
         -d "$stage" "$image" 524288
+    
+    echo '== normalizing System filesystem ownership'
+    python3 "$HOST_DIR/fix_ownership.py" "$stage" "$image"
 
     e2fsck -fy "$image"
     resize2fs -M "$image"
+
+    echo '== sealing System volume'
+    SSV_METADATA=$(python3 "$HOST_DIR/seal_system.py" "$image")
+    eval "$SSV_METADATA"
+
+    echo "== SSV root hash: $SSV_ROOT_HASH"
+
+    DM_TABLE="System,,,ro,0 $SSV_SECTORS verity 1"
+    DM_TABLE="$DM_TABLE PARTLABEL=System PARTLABEL=System"
+    DM_TABLE="$DM_TABLE 4096 4096"
+    DM_TABLE="$DM_TABLE $SSV_DATA_BLOCKS $SSV_HASH_START"
+    DM_TABLE="$DM_TABLE sha256 $SSV_ROOT_HASH $SSV_SALT"
+    DM_TABLE="$DM_TABLE 1 panic_on_corruption"
+
+    SSV_CMDLINE="root=/dev/dm-0 rootfstype=ext4 ro rootwait"
+    SSV_CMDLINE="$SSV_CMDLINE rootflags=noload"
+    SSV_CMDLINE="$SSV_CMDLINE dm-mod.waitfor=PARTLABEL=System"
+    SSV_CMDLINE="$SSV_CMDLINE dm-mod.create=\"$DM_TABLE\""
+    SSV_CMDLINE="$SSV_CMDLINE quiet loglevel=0"
+    SSV_CMDLINE="$SSV_CMDLINE systemd.show_status=false bootlogo"
+
+    echo '== building SSV-enabled Linux kernel'
+
+    "$SRC/linux/scripts/config" --file "$NORMAL/.config" \
+        --set-str CMDLINE "$SSV_CMDLINE"
+
+    normal_make olddefconfig
+
+    for option in DM_INIT DM_VERITY EMEX64_SSV; do
+        grep -qx "CONFIG_${option}=y" "$NORMAL/.config" || {
+            echo "error: missing CONFIG_${option}" >&2
+            exit 1
+        }
+    done
+
+    normal_make -j "$JOBS" vmlinux Image
+
+    echo '== preparing installed KernelCache'
+
+    "$EMEX64_LLVM/llvm-strip" --strip-debug -o "$PLD_OUT/bin/kernelcache.elf" "$NORMAL/vmlinux"
+
+    if ! strings "$PLD_OUT/bin/kernelcache.elf" | grep -F "$SSV_ROOT_HASH" >/dev/null; then
+        echo "error: KernelCache missing SSV root hash" >&2
+        exit 1
+    fi
+
+    echo '== KernelCache contains SSV root hash'
 
     mv "$image" "$PLD_OUT/bin/System.ext4"
     echo '== packing installed Linux payloads'

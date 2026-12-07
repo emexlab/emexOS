@@ -1,3 +1,13 @@
 # <file system>             <dir> <type> <options>          <dump> <pass>
-/dev/nandp2 / ext4 defaults,relatime 0 0
-/dev/nandp1 /boot ext4 ro,nosuid,nodev,noexec 0 0
+
+# Firmware
+/dev/nandp1 /mnt/Firmware ext4 ro,nosuid,nodev,noexec 0 0
+
+# Signed System Volume
+/dev/dm-0 / ext4 ro,noload 0 0
+
+# Data
+/dev/nandp3 /mnt/Data ext4 rw,nosuid,nodev 0 2
+
+# Temporary storage
+tmpfs /tmp tmpfs rw,nosuid,nodev,mode=1777 0 0

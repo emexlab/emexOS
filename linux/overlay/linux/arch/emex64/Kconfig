@@ -186,6 +186,14 @@ config CMDLINE
 	string "Kernel command line"
 	default "root=PARTLABEL=emex64-root rootwait rw"
 
+config EMEX64_SSV
+    bool "Signed System Volume"
+    depends on BLK_DEV_DM=y && DM_VERITY=y && DM_INIT
+    default n
+    help
+      Enforce an authenticated, read-only System volume.
+      Ignore externally supplied kernel command lines.
+
 source "kernel/Kconfig.hz"
 
 endmenu
