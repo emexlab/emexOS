@@ -237,6 +237,7 @@ PY_SYSTEM
     chmod 755 "$stage/boot"
 
     rm -rf \
+        "$stage/boot" \
         "$stage/etc/apt" \
         "$stage/etc/dpkg" \
         "$stage/var/lib/apt" \
