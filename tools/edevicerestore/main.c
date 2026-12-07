@@ -339,7 +339,7 @@ int main(int argc, char *argv[])
             int err = edr_restore_upload_epsw_component(restore_client, epsw, manifest, &tss, restore_mode_steps[i].payload);
             if(err != LIBUSB_SUCCESS)
             {
-                fprintf(stderr, "ERROR: failed sending component '%s' to device: %s\n", restore_mode_steps[i].payload, libusb_error_name(err));
+                edr_log(EDR_LOG_ERROR, "failed sending component '%s' to device: %s", restore_mode_steps[i].payload, libusb_error_name(err));
                 goto fail_close_restore;
             }
         }
@@ -347,7 +347,7 @@ int main(int argc, char *argv[])
         {
             if(edr_restore_command(restore_client, restore_mode_steps[i].payload, restore_mode_steps[i].expected) != 0)
             {
-                fprintf(stderr, "ERROR: couldn't send command '%s'\n", restore_mode_steps[i].payload);
+                edr_log(EDR_LOG_ERROR, "couldn't send command '%s'", restore_mode_steps[i].payload);
                 goto fail_close_restore;
             }
         }
@@ -355,7 +355,7 @@ int main(int argc, char *argv[])
         {
             if(edr_restore_upload_system(restore_client, epsw, manifest, &tss) != 0)
             {
-                fprintf(stderr, "ERROR: failed sending system\n");
+                edr_log(EDR_LOG_ERROR, "failed sending system");
                 goto fail_close_restore;
             }
         }

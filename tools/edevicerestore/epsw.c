@@ -39,7 +39,7 @@ unsigned char *edr_epsw_extract_file(zip_t *epsw,
 
     if(zip_stat(epsw, path, 0, &stat) != 0)
     {
-        fprintf(stderr, "ERROR: couldn't find %s in EPSW\n", path);
+        edr_log(EDR_LOG_ERROR, "couldn't find %s in EPSW", path);
         return NULL;
     }
 
@@ -112,7 +112,7 @@ unsigned char *edr_epsw_extract_component(zip_t *epsw,
 
     if(entry == NULL)
     {
-        fprintf(stderr, "ERROR: missing component %s\n", component);
+        edr_log(EDR_LOG_ERROR, "missing component %s", component);
         return NULL;
     }
 
@@ -150,7 +150,7 @@ unsigned char *edr_epsw_extract_component(zip_t *epsw,
 
     if(expected_digest == NULL || digest_size != SHA256_DIGEST_LENGTH || memcmp(digest, expected_digest, SHA256_DIGEST_LENGTH) != 0)
     {
-        fprintf(stderr, "ERROR: checksum mismatch for %s\n", component);
+        edr_log(EDR_LOG_ERROR, "checksum mismatch for %s", component);
         free(expected_digest);
         free(buffer);
         return NULL;

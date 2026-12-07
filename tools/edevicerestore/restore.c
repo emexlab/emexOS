@@ -152,7 +152,7 @@ int edr_restore_receive_response(libusb_device_handle *client,
         int err = libusb_bulk_transfer(client, EDR_RESTORE_IN, buffer, sizeof(buffer), &received, 30000);
         if(err != LIBUSB_SUCCESS)
         {
-            fprintf(stderr, "ERROR: %s\n", libusb_error_name(err));
+            edr_log(EDR_LOG_ERROR, "%s", libusb_error_name(err));
             return err;
         }
 
@@ -374,7 +374,7 @@ int edr_restore_upload_epsw_component(libusb_device_handle *client,
     unsigned char *payload = edr_tss_personalize(tss, epsw, manifest, component, &size);
     if(payload == NULL)
     {
-        fprintf(stderr, "ERROR: couldn't extract %s\n", component);
+        edr_log(EDR_LOG_ERROR, "couldn't extract %s", component);
         return LIBUSB_ERROR_OTHER;
     }
     int err = edr_restore_send_payload(client, component, payload, size);
@@ -538,7 +538,7 @@ int edr_restore_upload_system(libusb_device_handle *client,
     unsigned char *payload = edr_tss_personalize(tss, epsw, manifest, "System", &size);
     if(payload == NULL)
     {
-        fprintf(stderr, "ERROR: couldn't extract System\n");
+        edr_log(EDR_LOG_ERROR, "couldn't extract System");
         return LIBUSB_ERROR_OTHER;
     }
 
@@ -601,7 +601,7 @@ int edr_restore_upload_system(libusb_device_handle *client,
     return err;
 
 invalid:
-    fprintf(stderr, "ERROR: invalid System IMG4\n");
+    edr_log(EDR_LOG_ERROR, "invalid System IMG4");
     free(payload);
     return LIBUSB_ERROR_OTHER;
 }
