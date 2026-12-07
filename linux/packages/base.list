@@ -28,17 +28,16 @@ iproute2
 sudo
 zlib
 openssl
+openssh
 inetutils
 xz
 zstd
 libmd
-dpkg
 kmod
 bzip2
 lz4
 xxhash
 db
-apt
 libgpg-error
 npth
 libgcrypt
@@ -47,9 +46,6 @@ libksba
 gnupg
 dialog
 psmisc
-efivar
-efibootmgr
-# readelf, objdump, nm, ar, strip ... (LLVM's, without the compiler)
 binutils
-# the time zones (the installer asks for one)
 tzdata
+git
