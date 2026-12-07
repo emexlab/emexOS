@@ -53,7 +53,7 @@ if [ "${1:-}" = "--epsw-only" ]; then
     exit 0
 fi
 
-package_recovery() {
+package_restore() {
     PLD_OUT="$HERE/Build"
     EBOOT="$HERE/../eBoot/Build"
     IMG4="$EBOOT/tools/img4"
@@ -441,7 +441,7 @@ if [ "${1:-}" = "--only-kernel" ] || [ "${1:-}" = "--system-only" ]; then
     if [ "${1:-}" = "--system-only" ]; then
         build_system
         if [ -s "$HERE/Build/im4p/ramdisk.im4p" ] && [ -s "$BUILD/linux/vmlinux" ]; then
-            package_recovery
+            package_restore
             package_epsw
         else
             echo "== run --ramdisk-only and --epsw-only after building the recovery kernel"
@@ -450,11 +450,11 @@ if [ "${1:-}" = "--only-kernel" ] || [ "${1:-}" = "--system-only" ]; then
     fi
     echo "== rebuilding Linux $LINUX_VERSION kernel only"
     kmake -j "$JOBS" vmlinux
-    package_recovery
+    package_restore
     exit 0
 fi
 
-# Recovery ramdisk creation
+# Restore ramdisk creation
 build_ramdisk() {
     echo "== building Linux recovery ramdisk payloads"
 
@@ -475,19 +475,19 @@ build_ramdisk() {
     rm -rf "$RAMDISK"
     mkdir -p "$RAMDISK/usr/bin" "$RAMDISK/usr/sbin" "$RAMDISK/usr/lib"
 
-    echo "== building recoveryd"
+    echo "== building restored"
 
     "$GCC_PREFIX/bin/emex64e-linux-gnu-gcc" \
         --sysroot="$BUILD/sysroot" \
         -O2 -Wall -Wextra -pthread \
         -I "$HERE/../eBoot/include" \
         -I "$HERE/overlay/linux/include/uapi" \
-        "$HERE/recovery/recoveryd.c" \
-        "$HERE/recovery/restore_img4.c" \
+        "$HERE/restored/main.c" \
+        "$HERE/restored/restore_img4.c" \
         "$HERE/../eBoot/src/loader/der.c" \
-        -o "$RAMDISK/usr/bin/recoveryd" -lcrypto
+        -o "$RAMDISK/usr/bin/restored" -lcrypto
 
-    chmod 755 "$RAMDISK/usr/bin/recoveryd"
+    chmod 755 "$RAMDISK/usr/bin/restored"
 
     awk -F '\t' '
         NR == FNR {
@@ -525,7 +525,7 @@ build_ramdisk() {
 
     ln -sfn bash "$RAMDISK/usr/bin/sh"
 
-    # Minimal recovery database
+    # Minimal restore database
     cat > "$RAMDISK/etc/passwd" <<'EOF'
 root:x:0:0:root:/root:/bin/zsh
 EOF
@@ -587,9 +587,9 @@ export SHELL=zsh
 export PS1='%B%F{cyan}shira%f%b:%B%F{blue}%~%f%b# '
 
 # we need SSV
-log "sealing recovery ramdisk"
+log "sealing restore ramdisk"
 mount -o remount,ro,restoreramdisk / ||
-    fatal "Failed to seal recovery ramdisk"
+    fatal "Failed to seal restore ramdisk"
 
 log "creating mounts"
 mount -t devtmpfs devtmpfs /dev
@@ -627,18 +627,18 @@ mkdir -p "$GADGET/functions/ffs.restore"
 ln -s "$GADGET/functions/ffs.restore" \
     "$GADGET/configs/c.1/ffs.restore"
 
-mkdir -p /run/recovery-usb
+mkdir -p /run/restore-usb
 
-mount -t functionfs restore /run/recovery-usb ||
+mount -t functionfs restore /run/restore-usb ||
     fatal "Failed to mount FunctionFS"
 
-[ -e /run/recovery-usb/ep0 ] ||
+[ -e /run/restore-usb/ep0 ] ||
     fatal "FunctionFS ep0 missing"
 
-log "starting recoveryd"
+log "starting restored"
 
-/usr/bin/recoveryd --usb ||
-    fatal "recoveryd terminated"
+/usr/bin/restored ||
+    fatal "restored terminated"
 EOF
 
     chmod 755 "$RAMDISK/init"
@@ -654,7 +654,7 @@ EOF
     lz4 -l -1 -c "$BUILD/ramdisk.cpio" > "$PLD_OUT/bin/ramdisk.cpio.lz4"
     rm -f "$BUILD/ramdisk.cpio" "$BUILD/ramdisk.cpio.files"
     "$IMG4" pack rdsk "emexOS Linux Ramdisk" "$PLD_OUT/bin/ramdisk.cpio.lz4" "$PLD_OUT/im4p/ramdisk.im4p"
-    package_recovery
+    package_restore
 }
 
 if [ "${1:-}" = "--ramdisk-only" ]; then

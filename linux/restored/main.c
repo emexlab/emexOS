@@ -49,7 +49,7 @@
 #define SYSTEM_BUFFER_SIZE  (8u * 1024u * 1024u)
 #define VERIFY_BUFFER_SIZE  (1u * 1024u * 1024u)
 #define SYSTEM_BYTES        UINT64_C(2147483648)
-#define FFS                 "/run/recovery-usb"
+#define FFS                 "/run/restore-usb"
 #define UDC                 "/sys/kernel/config/usb_gadget/shira/UDC"
 #define UDC_NAME            "emex64-udc"
 #define INTERFACE_NAME      "Shira Restore"
@@ -293,7 +293,7 @@ static int run(char *const argv[],
     int fd = -1;
     if(input)
     {
-        char path[] = "/run/recoveryd-input.XXXXXX";
+        char path[] = "/run/restored-input.XXXXXX";
         fd = mkstemp(path);
         if(fd < 0)
         {
@@ -1310,7 +1310,7 @@ int main(void)
 {
     if(geteuid() != 0)
     {
-        fprintf(stderr, "recoveryd requires root\n");
+        fprintf(stderr, "restored requires root\n");
         return 1;
     }
 
@@ -1360,7 +1360,7 @@ int main(void)
         goto fail;
     }
 
-    fprintf(stderr, "recoveryd: USB gadget bound, waiting for host\n");
+    fprintf(stderr, "restored: USB gadget bound, waiting for host\n");
     for(;;)
     {
         struct usb_functionfs_event event;
@@ -1384,7 +1384,7 @@ int main(void)
             case FUNCTIONFS_ENABLE:
                 atomic_fetch_add(&generation, 1);
                 atomic_store(&enabled, 1);
-                fprintf(stderr, "recoveryd: USB configured\n");
+                fprintf(stderr, "restored: USB configured\n");
                 break;
             case FUNCTIONFS_DISABLE:
             case FUNCTIONFS_UNBIND:
