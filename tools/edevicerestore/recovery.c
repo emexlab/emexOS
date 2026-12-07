@@ -43,7 +43,7 @@ static int edr_progress_callback(irecv_client_t client,
 
     /*
      * variables almost on GNU sexual commentary level
-     * and luckily iot is not a boolean.
+     * and luckily it is not a boolean.
      *
      * sadddd the filled variable is gone =<
      */
@@ -91,6 +91,8 @@ const struct irecv_device_info *edr_wait_on_client(irecv_client_t *client,
             goto success;
         }
     }
+
+    return NULL;
 
 success:
     /* we need the progress */
