@@ -67,8 +67,8 @@ log "starting a emex64vm in DFU mode"
 VM_PID=$!
 
 # booting into recovery environment
-$HERE/Build/irecovery/bin/irecovery -f eBoot/Build/img4/ebss.img4
-$HERE/Build/irecovery/bin/irecovery -f eBoot/Build/img4/ebec.img4
+retry -f eBoot/Build/img4/ebss.img4
+retry -f eBoot/Build/img4/ebec.img4
 
 wait "$VM_PID"
 VM_PID=

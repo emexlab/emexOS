@@ -22,27 +22,6 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-retry()
-{
-    attempts=0
-
-    until irecovery "$@"; do
-        if ! kill -0 "$VM_PID" 2>/dev/null; then
-            echo "restore: VM terminated unexpectedly" >&2
-            exit 1
-        fi
-
-        attempts=$((attempts + 1))
-
-        if [ "$attempts" -ge 120 ]; then
-            echo "restore: device timeout" >&2
-            exit 1
-        fi
-
-        sleep 1
-    done
-}
-
 log()
 {
     printf '\033[1;94m=> %s\033[0m\n' "$*"
