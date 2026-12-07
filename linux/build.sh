@@ -1041,6 +1041,7 @@ tarball "$SRC/zsh" \
 apply "$SRC/linux" "$HERE/patches/linux.patch"
 apply "$SRC/glibc" "$HERE/patches/glibc.patch"
 apply "$SRC/systemd" "$HERE/patches/systemd.patch"
+apply "$SRC/fastfetch" "$HERE/patches/fastfetch.patch"
 cp -R "$HERE/overlay/linux/." "$SRC/linux/"
 cp -R "$HERE/overlay/glibc/." "$SRC/glibc/"
 

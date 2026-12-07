@@ -1,0 +1,13 @@
+diff --git a/src/detection/cpu/cpu_linux.c b/src/detection/cpu/cpu_linux.c
+index 31c2331..a69e804 100644
+--- a/src/detection/cpu/cpu_linux.c
++++ b/src/detection/cpu/cpu_linux.c
+@@ -621,6 +621,8 @@ static const char* parseCpuInfo(
+             (cpu->name.length == 0 && ffParsePropLine(line, "cpu :", &cpu->name)) ||
+ #elif __sh__
+             (cpu->name.length == 0 && ffParsePropLine(line, "cpu type :", &cpu->name)) ||
++#elif __emex64__
++            (cpu->name.length == 0 && ffParsePropLine(line, "model name :", &cpu->name)) ||
+ #elif __sparc__ || __sparc
+             (cpu->name.length == 0 && ffParsePropLine(line, "cpu :", &cpu->name)) ||
+             (cpuMHz->length == 0 && ffParsePropLine(line, "Cpu0ClkTck :", cpuMHz)) ||
