@@ -1,7 +1,16 @@
-# emexOS
+# Shira
+
+## Security Features
+- [x] Personalized restores and secure boot
+- [x] KTRR **(Kernel Text Read-Only Region)**
+- [x] PAC **(Pointer Authentication Codes)**
+- [x] SSV **(Signed System Volume)**
+- [ ] SEP **(Secure Enclave Processor)**
+- [ ] SPTM **(Secure Page Table Monitor)**
+- [ ] EMFI **(Emex Mobile File Integrity)**
 
 ## Todo
 - [x] removing apt/dpkg (since those won't be on SSV, we will write our own package manager `spu` aka "Shira Package Utility" which will install packages into `/opt/bootstrap` since rootfs will be read-only and `/opt/bootstrap` won't exist by default you have to install it with a bash script later)
 - [x] adding Signed System Volume (SSV)
 - [x] getting rid of the deprecated UEFI support in the linux kernel
-- [ ] fix networking
+- [x] fix networking

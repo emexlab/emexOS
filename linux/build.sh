@@ -252,6 +252,17 @@ PY_SYSTEM
     echo '== provisioning system accounts'
     python3 "$HOST_DIR/sysusers.py" "$stage"
 
+    echo '== fixing System directory permissions'
+
+    chmod 755 "$stage/usr" \
+              "$stage/usr/bin" \
+              "$stage/usr/lib" \
+              "$stage/usr/lib/systemd" \
+              "$stage/etc" \
+              "$stage/mnt"
+
+    chmod 700 "$stage/root"
+    chmod 1777 "$stage/tmp"
 
     mke2fs -q -F -t ext4 -b 4096 -L System -m 0 \
         -E root_owner=0:0 \

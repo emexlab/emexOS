@@ -51,3 +51,5 @@ psmisc
 binutils
 tzdata
 git
+wget
+curl
