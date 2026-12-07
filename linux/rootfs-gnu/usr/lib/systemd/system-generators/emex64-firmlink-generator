@@ -1,0 +1,38 @@
+#!/bin/sh
+
+set -eu
+
+DATA=/mnt/Data
+FIRMLINKS=/usr/share/firmlinks
+OUT=$1
+
+[ -f "$FIRMLINKS" ] || exit 0
+
+mkdir -p "$OUT/local-fs.target.requires"
+
+while read -r target source; do
+    case "$target" in
+        ''|\#*) continue ;;
+    esac
+
+    unit=$(systemd-escape --path --suffix=mount "$target")
+
+    cat > "$OUT/$unit" <<EOF
+[Unit]
+Description=Firmlink for $target
+SourcePath=$FIRMLINKS
+Requires=mnt-Data.mount
+After=mnt-Data.mount
+Before=local-fs.target
+
+[Mount]
+What=$DATA/$source
+Where=$target
+Type=none
+Options=bind
+EOF
+
+    ln -sf "../$unit" \
+        "$OUT/local-fs.target.requires/$unit"
+
+done < "$FIRMLINKS"
