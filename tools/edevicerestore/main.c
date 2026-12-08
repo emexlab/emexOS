@@ -37,6 +37,7 @@
 #include "restore.h"
 #include "log.h"
 #include "tss.h"
+#include "download.h"
 
 enum: uint8_t {
     RM_COM, /* component */
@@ -100,69 +101,78 @@ restore_mode_step_t restore_mode_steps[] = {
 
 int main(int argc, char *argv[])
 {
-    bool save_shsh = false;
+    bool save_shsh = false, latest = false, automatic = false;
+    bool download_only = false, list = false;
+    const char *build = NULL, *archive = NULL;
+    char downloaded[128];
 
     static const struct option options[] = {
         { "save-shsh", no_argument, NULL, 's' },
-        { "help",      no_argument, NULL, 'h' },
-        { NULL,        0,           NULL,  0  }
+        { "latest", no_argument, NULL, 'l' },
+        { "yes", no_argument, NULL, 'y' },
+        { "build", required_argument, NULL, 'b' },
+        { "download-only", no_argument, NULL, 'd' },
+        { "list", no_argument, NULL, 'L' },
+        { "help", no_argument, NULL, 'h' },
+        { NULL, 0, NULL, 0 }
     };
 
     int opt;
-    while((opt = getopt_long(argc, argv, "sh", options, NULL)) != -1)
+    while((opt = getopt_long(argc, argv, "slyb:dLh", options, NULL)) != -1)
     {
         switch(opt)
         {
             case 's':
                 save_shsh = true;
                 break;
+            case 'l':
+                latest = true;
+                break;
+            case 'y':
+                automatic = true;
+                break;
+            case 'b':
+                build = optarg;
+                break;
+            case 'd':
+                download_only = true;
+                break;
+            case 'L':
+                list = true;
+                break;
             case 'h':
                 printf("Usage: %s [options] <epsw archive>\n"
-                       "  -s, --save-shsh  Save SHSH2 blob\n"
-                       "  -h, --help       Show this help\n",
-                       argv[0]);
+                       "  -l, --latest         Select signed firmware (download on demand)\n"
+                       "  -y, --yes            Select newest published signed firmware\n"
+                       "  -b, --build ID       Select a specific signed build\n"
+                       "  -d, --download-only  Download only (DFU required)\n"
+                       "  -L, --list           List published firmware (DFU required)\n"
+                       "  -s, --save-shsh      Save SHSH2 blob\n"
+                       "  -h, --help           Show this help\n", argv[0]);
                 return 0;
             default:
                 return 1;
         }
     }
 
-    if(argc - optind != 1)
+    if((latest && build) || (automatic && !latest) ||
+       (list && (latest || build || download_only || save_shsh)) ||
+       (download_only && !(latest || build)) ||
+       ((latest || build || list) ? argc != optind : argc-optind != 1))
     {
-        fprintf(stderr, "Usage: %s [options] <epsw archive>\n", argv[0]);
+        fprintf(stderr, "Invalid options; use --help\n");
         return 1;
     }
 
-    int zip_error = 0;
-    zip_t *epsw = zip_open(argv[optind], ZIP_RDONLY, &zip_error);
-    if(epsw == NULL)
+    if(!latest && !build && !list)
     {
-        edr_log(EDR_LOG_ERROR, "couldn't open EPSW");
-        return 1;
+        archive = argv[optind];
     }
 
-    plist_t manifest = edr_epsw_read_manifest(epsw);
-    if(manifest == NULL)
-    {
-        edr_log(EDR_LOG_ERROR, "couldn't read BuildManifest");
-        zip_close(epsw);
-        goto fail;
-    }
-
-    /* tatsu signing service simulation */
+    zip_t *epsw = NULL;
+    plist_t manifest = NULL;
     edr_tss_t tss = {0};
 
-    uint64_t manifest_version = 0;
-    plist_get_uint_val(plist_dict_get_item(manifest, "ManifestVersion"), &manifest_version);
-    if(manifest_version != 2)
-    {
-        edr_log(EDR_LOG_ERROR, "Unsupported EPSW manifest version");
-        goto fail;
-    }
-
-    /**
-     * Looking for device
-     **/
     irecv_client_t client = NULL;
     const struct irecv_device_info *info = edr_wait_on_client(&client, 0);
     if(info == NULL)
@@ -189,6 +199,51 @@ int main(int argc, char *argv[])
     edr_log(EDR_LOG_SUCCESS, "Found device in DFU mode");
     edr_log(EDR_LOG_INFO, "ECID: %llu", info->ecid);
     edr_log(EDR_LOG_INFO, "Identified device as %s, %s", "e642500ap", "EmexGeneric1,1");    /* there is only one anyways ;-; */
+
+    if(list)
+    {
+        irecv_close(client);
+        return edr_firmware_list() != 0;
+    }
+
+    if(latest || build)
+    {
+        uint64_t selected_ecid = info->ecid;
+        irecv_close(client);
+        client = NULL;
+        if(edr_firmware_download(build, automatic, downloaded, sizeof(downloaded)) != 0)
+        {
+            goto fail;
+        }
+        if(download_only)
+        {
+            return 0;
+        }
+        archive = downloaded;
+        info = edr_wait_on_client(&client, selected_ecid);
+        if(!info || info->ecid != selected_ecid || irecv_get_mode(client, &mode) != IRECV_E_SUCCESS || mode != IRECV_K_DFU_MODE)
+        {
+            edr_log(EDR_LOG_ERROR, "Original device is no longer in DFU mode");
+            goto fail_close_device;
+        }
+    }
+
+    int zip_error = 0;
+    epsw = zip_open(archive, ZIP_RDONLY, &zip_error);
+    if(!epsw)
+    {
+        edr_log(EDR_LOG_ERROR, "couldn't open EPSW");
+        goto fail_close_device;
+    }
+
+    manifest = edr_epsw_read_manifest(epsw);
+    uint64_t manifest_version = 0;
+    if(manifest) plist_get_uint_val(plist_dict_get_item(manifest, "ManifestVersion"), &manifest_version);
+    if(!manifest || manifest_version != 2)
+    {
+        edr_log(EDR_LOG_ERROR, "Invalid or unsupported EPSW manifest");
+        goto fail_close_device;
+    }
 
     if(info->ap_nonce && info->ap_nonce_size > 0)
     {
@@ -218,19 +273,6 @@ int main(int argc, char *argv[])
      * going to ur door step and taking the key
      * from beneath your carpet >;3
      */
-    const char *home = getenv("HOME");
-    if(!home)
-    {
-        goto fail_close_device;
-    }
-
-    char keys[4096];
-    int length = snprintf(keys, sizeof(keys), "%s/.emexlabs/img4", home);
-    if(length < 0 || (size_t)length >= sizeof(keys))
-    {
-        goto fail_close_device;
-    }
-
     edr_log(EDR_LOG_INFO, "Requesting TSS authorization...");
     if(edr_tss_request(&tss, epsw, manifest, info->ecid, ap_nonce, save_shsh) != 0)
     {
@@ -392,6 +434,7 @@ int main(int argc, char *argv[])
 
     edr_log(EDR_LOG_SUCCESS, "DONE");
 
+    plist_free(manifest);
     zip_close(epsw);
     return 0;
 
@@ -400,8 +443,18 @@ fail_close_restore:
     goto fail;
 
 fail_close_device:
-    irecv_close(client);
+    if(client)
+    {
+        irecv_close(client);
+    }
 fail:
-    zip_close(epsw);
+    if(manifest)
+    {
+        plist_free(manifest);
+    }
+    if(epsw)
+    {
+        zip_close(epsw);
+    }
     return 1;
 }

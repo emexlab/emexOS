@@ -35,8 +35,7 @@
 #include "tss.h"
 #include "img4.h"
 #include "log.h"
-
-#define EDR_TSS_URL_DEFAULT "http://127.0.0.1:8080/tss/controller?action=2"
+#define EDR_TSS_URL_DEFAULT "https://gs.emexlabs.org/tss/controller?action=2"
 #define EDR_TSS_MAX_RESPONSE (256 * 1024)
 
 struct tss_response {
