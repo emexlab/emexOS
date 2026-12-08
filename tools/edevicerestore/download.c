@@ -51,6 +51,8 @@ struct firmware {
     const char *build;
     const char *version;
     const char *sha256;
+    const char *filename;
+    const char *url;
     uint64_t size;
 };
 
@@ -224,32 +226,65 @@ static bool compatible_product(json_object *row)
     return false;
 }
 
+static bool valid_filename(const char *filename)
+{
+    if(!filename || !*filename || *filename == '.')
+    {
+        return false;
+    }
+
+    size_t length = strlen(filename);
+    if(length <= 5 || length > 255)
+    {
+        return false;
+    }
+
+    if(strspn(filename, BUILD_CHARS) != length)
+    {
+        return false;
+    }
+
+    return strcmp(filename + length - 5, ".epsw") == 0;
+}
+
 static bool read_firmware(json_object *row, struct firmware *firmware)
 {
     const char *build = string_field(row, "build");
     const char *version = string_field(row, "version");
     const char *sha256 = string_field(row, "sha256");
+    const char *filename = string_field(row, "filename");
     const char *url = string_field(row, "url");
+
     json_object *size = field(row, "size", json_type_int);
     int64_t bytes = size ? json_object_get_int64(size) : 0;
 
-    if(!valid_build(build) || !version || !*version ||
+    if(!valid_build(build) ||
+       !version || !*version ||
        strspn(version, BUILD_CHARS) != strlen(version) ||
        !sha256 || strlen(sha256) != 64 ||
        strspn(sha256, "0123456789abcdef") != 64 ||
-       bytes <= 0 || (uint64_t)bytes > ARCHIVE_LIMIT || !url)
+       bytes <= 0 || (uint64_t)bytes > ARCHIVE_LIMIT ||
+       !valid_filename(filename) || !url)
     {
         return false;
     }
 
-    char expected_url[128];
-    snprintf(expected_url, sizeof(expected_url), "/firmware/%s.epsw", build);
-    if(strcmp(url, expected_url))
+    char expected_url[512];
+    int length = snprintf(expected_url, sizeof(expected_url), "/firmware/%s", filename);
+    if(length < 0 || (size_t)length >= sizeof(expected_url) || strcmp(url, expected_url) != 0)
     {
         return false;
     }
 
-    *firmware = (struct firmware){ build, version, sha256, (uint64_t)bytes };
+    *firmware = (struct firmware){
+        .build = build,
+        .version = version,
+        .sha256 = sha256,
+        .filename = filename,
+        .url = url,
+        .size = (uint64_t)bytes
+    };
+
     return true;
 }
 
@@ -448,8 +483,12 @@ static int progress(void *arg, curl_off_t total, curl_off_t now,
 
 static int download_archive(const struct firmware *firmware, const char *path)
 {
-    char url[256];
-    snprintf(url, sizeof(url), GS_URL "/firmware/%s.epsw", firmware->build);
+    char url[512];
+    int urlLength = snprintf(url, sizeof(url), GS_URL "%s", firmware->url);
+    if(urlLength < 0 || (size_t)urlLength >= sizeof(url))
+    {
+        return -1;
+    }
 
     /* Keep the temporary file beside the final archive for atomic publication. */
     char temporary[4096];
@@ -605,7 +644,7 @@ int edr_firmware_download(const char *requested, int automatic, char *path, size
     }
 
     printf("Selected firmware %s (build %s)\n", firmware.version, firmware.build);
-    int length = snprintf(path, capacity, "%s.epsw", firmware.build);
+    int length = snprintf(path, capacity, "%s", firmware.filename);
     if(length < 0 || (size_t)length >= capacity)
     {
         goto done;
