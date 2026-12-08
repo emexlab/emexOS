@@ -8,6 +8,7 @@
 - [ ] SEP **(Secure Enclave Processor)**
 - [ ] SPTM **(Secure Page Table Monitor)**
 - [ ] EMFI **(Emex Mobile File Integrity)** (the copy peste is crezy)
+- [x] KASLR **(Kernel Address Space Layout Randomization)**
 
 ## Todo
 - [x] removing apt/dpkg (since those won't be on SSV, we will write our own package manager `spu` aka "Shira Package Utility" which will install packages into `/opt/bootstrap` since rootfs will be read-only and `/opt/bootstrap` won't exist by default you have to install it with a bash script later)
