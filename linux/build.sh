@@ -43,9 +43,15 @@ BUILD=${BUILD:-$HERE/build-gnu}
 
 package_epsw() {
     echo "== creating EPSW restore archive"
-    python3 "$HERE/../tools/epsw/generate.py" \
-        --os linux \
-        --product "Shira"
+    mkdir -p "$HERE/../Build"
+    "$HERE/../eBoot/Build/tools/img4" epsw \
+        "$HERE/.." \
+        linux \
+        Shira \
+        1.0.0 \
+        1A1 \
+        EmexGeneric1,1 \
+        "$HERE/../Build/Shira_1.0.0_1A1_Restore.epsw"
 }
 
 if [ "${1:-}" = "--epsw-only" ]; then
