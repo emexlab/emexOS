@@ -27,14 +27,7 @@ EDEVICERESTORE_LIBS := $(shell pkg-config --libs libzip libplist-2.0 libcrypto l
 
 IRECOVERY := $(PROJECT_ROOT)/Build/irecovery
 IRECOVERY_CFLAGS := -I$(IRECOVERY)/include
-IRECOVERY_LDFLAGS := -L$(IRECOVERY)/lib -Wl,-rpath,$(IRECOVERY)/lib -lusb_udc -lirecovery-1.0
-
-ifeq ($(shell uname -s),Linux)
-IRECOVERY_LDFLAGS := -L$(IRECOVERY)/lib \
-    -Wl,-rpath,$(IRECOVERY)/lib \
-    -Wl,--no-as-needed -lusb_udc -Wl,--as-needed \
-    -lirecovery-1.0
-endif
+IRECOVERY_LDFLAGS := -L$(IRECOVERY)/lib -Wl,-rpath,$(IRECOVERY)/lib -lirecovery-1.0
 
 KERNEL_CFLAGS := --target=emex64-unknown-elf -ffreestanding -fno-builtin -fno-stack-protector -O2 -Wall -fno-jump-tables -Isnu -I$(EBOOT)/include -I$(EBOOT_BUILD)/include -I$(EMEXTOOLCHAIN)/EmexToolchain/include/public -fPIC -fvisibility=hidden
 KERNEL_LDFLAGS := -shared -Bsymbolic -z max-page-size=0x1000 -e _start -T snu/kernelcache.lds
