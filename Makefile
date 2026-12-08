@@ -22,8 +22,8 @@ NVRAM_TOOL := Build/nvram
 
 EDEVICERESTORE_TOOL := Build/edevicerestore
 EDEVICERESTORE_SRC := tools/edevicerestore/*.c
-EDEVICERESTORE_CFLAGS := $(shell pkg-config --cflags libzip libplist-2.0 libcrypto libusb-1.0)
-EDEVICERESTORE_LIBS := $(shell pkg-config --libs libzip libplist-2.0 libcrypto libusb-1.0)
+EDEVICERESTORE_CFLAGS := $(shell pkg-config --cflags libzip libplist-2.0 libcrypto libusb-1.0 libcurl)
+EDEVICERESTORE_LIBS := $(shell pkg-config --libs libzip libplist-2.0 libcrypto libusb-1.0 libcurl)
 
 IRECOVERY := $(PROJECT_ROOT)/Build/irecovery
 IRECOVERY_CFLAGS := -I$(IRECOVERY)/include

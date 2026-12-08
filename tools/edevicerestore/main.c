@@ -203,7 +203,7 @@ int main(int argc, char *argv[])
     }
 
     edr_log(EDR_LOG_INFO, "Requesting TSS authorization...");
-    if(edr_tss_request(&tss, epsw, manifest, info->ecid, ap_nonce, "eBoot/Build/tools/img4", keys) != 0)
+    if(edr_tss_request(&tss, epsw, manifest, info->ecid, ap_nonce) != 0)
     {
         goto fail_close_device;
     }

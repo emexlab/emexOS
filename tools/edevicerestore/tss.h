@@ -39,7 +39,7 @@ typedef struct {
     size_t boot_manifest_size;
 } edr_tss_t;
 
-int edr_tss_request(edr_tss_t *tss, zip_t *epsw, plist_t manifest, uint64_t ecid, const uint8_t nonce[32], const char *tool, const char *keys);
+int edr_tss_request(edr_tss_t *tss, zip_t *epsw, plist_t manifest, uint64_t ecid, const uint8_t nonce[32]);
 void edr_tss_free(edr_tss_t *tss);
 uint8_t *edr_tss_personalize(const edr_tss_t *tss, zip_t *epsw, plist_t manifest, const char *component, size_t *size);
 

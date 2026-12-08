@@ -24,108 +24,95 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdint.h>
-#include <inttypes.h>
-#include <unistd.h>
-#include <errno.h>
-#include <sys/wait.h>
 #include <openssl/evp.h>
+#include <curl/curl.h>
+
 #include "tss.h"
 #include "img4.h"
 #include "log.h"
 
-static int edr_tss_exec(const char *tool,
-                        char *const args[])
+#define EDR_TSS_URL_DEFAULT "http://127.0.0.1:8080/tss/controller?action=2"
+#define EDR_TSS_MAX_RESPONSE (256 * 1024)
+
+struct tss_response {
+    uint8_t *data;
+    size_t size;
+};
+
+static size_t edr_tss_receive(char *data,
+                              size_t size,
+                              size_t count,
+                              void *opaque)
 {
-    pid_t pid = fork();
-    if(pid < 0)
+    struct tss_response *response = opaque;
+    if(size && count > SIZE_MAX / size)
     {
-        return -1;
+        return 0;
     }
 
-    if(pid == 0)
+    size_t length = size * count;
+    if(length > EDR_TSS_MAX_RESPONSE - response->size)
     {
-        execv(tool, args);
-        _exit(127);
+        return 0;
     }
 
-    int status;
-    pid_t result;
-
-    do
+    uint8_t *buffer = realloc(response->data, response->size + length + 1);
+    if(!buffer)
     {
-        result = waitpid(pid, &status, 0);
-    }
-    while(result < 0 && errno == EINTR);
-
-    if(result < 0 || !WIFEXITED(status))
-    {
-        return -1;
+        return 0;
     }
 
-    return WEXITSTATUS(status) == 0 ? 0 : -1;
+    response->data = buffer;
+
+    memcpy(buffer + response->size, data, length);
+
+    response->size += length;
+    buffer[response->size] = 0;
+
+    return length;
 }
 
-static int edr_tss_write(const char *path,
-                         const void *data,
-                         size_t size)
+static int edr_tss_digest(const void *data,
+                           size_t size,
+                           uint8_t digest[64])
 {
-    FILE *f = fopen(path, "wb");
-    if(!f)
+    EVP_MD_CTX *ctx = EVP_MD_CTX_new();
+    if(!ctx)
     {
         return -1;
     }
 
-    int result = fwrite(data, 1, size, f) == size ? 0 : -1;
+    int ok = EVP_DigestInit_ex(ctx, EVP_shake256(), NULL) == 1 && EVP_DigestUpdate(ctx, data, size) == 1 && EVP_DigestFinalXOF(ctx, digest, 64) == 1;
+    EVP_MD_CTX_free(ctx);
 
-    if(fclose(f) != 0)
-    {
-        result = -1;
-    }
-
-    return result;
+    return ok ? 0 : -1;
 }
 
-static uint8_t *edr_tss_read(const char *path,
-                             size_t *size)
+static int edr_tss_get_data(plist_t response,
+                            const char *name,
+                            uint8_t **out,
+                            size_t *out_size)
 {
-    *size = 0;
-    FILE *f = fopen(path, "rb");
-    if(!f)
+    plist_t node = plist_dict_get_item(response, name);
+    if(!node || plist_get_node_type(node) != PLIST_DATA)
     {
-        return NULL;
+        return -1;
     }
 
-    if(fseek(f, 0, SEEK_END) != 0)
-    {
-        fclose(f);
-        return NULL;
-    }
+    char *data = NULL;
+    uint64_t size = 0;
 
-    long length = ftell(f);
-    if(length <= 0 || length > 65536 ||
-       fseek(f, 0, SEEK_SET) != 0)
+    plist_get_data_val(node, &data, &size);
+    if(!data || !size || size > 65536)
     {
-        fclose(f);
-        return NULL;
-    }
-
-    uint8_t *data = malloc((size_t)length);
-    if(!data)
-    {
-        fclose(f);
-        return NULL;
-    }
-
-    if(fread(data, 1, (size_t)length, f) != (size_t)length)
-    {
-        fclose(f);
         free(data);
-        return NULL;
+        return -1;
     }
 
-    fclose(f);
-    *size = (size_t)length;
-    return data;
+    *out = (uint8_t *)data;
+    *out_size = (size_t)size;
+
+    return 0;
 }
 
 void edr_tss_free(edr_tss_t *tss)
@@ -133,6 +120,7 @@ void edr_tss_free(edr_tss_t *tss)
     free(tss->boot_ticket);
     free(tss->restore_ticket);
     free(tss->boot_manifest);
+
     memset(tss, 0, sizeof(*tss));
 }
 
@@ -140,9 +128,7 @@ int edr_tss_request(edr_tss_t *tss,
                     zip_t *epsw,
                     plist_t manifest,
                     uint64_t ecid,
-                    const uint8_t nonce[32],
-                    const char *tool,
-                    const char *keys)
+                    const uint8_t nonce[32])
 {
     static const char *components[] = {
         "LLB",
@@ -158,160 +144,177 @@ int edr_tss_request(edr_tss_t *tss,
         "RestoreKernelCache"
     };
 
-    char directory[] = "/tmp/edr-tss-XXXXXX";
-
-    if(!mkdtemp(directory))
-    {
-        return -1;
-    }
-
-    char paths[10][256];
-    char boot_ticket[256];
-    char restore_ticket[256];
-    char boot_digest[256];
-    char boot_manifest[256];
-
     int result = -1;
+    int curl_initialized = 0;
 
-    for(int i = 0; i < 10; i++)
+    char *build = NULL;
+    char *xml = NULL;
+    uint32_t xml_size = 0;
+
+    plist_t request = NULL;
+    plist_t response = NULL;
+
+    CURL *curl = NULL;
+    struct curl_slist *headers = NULL;
+    struct tss_response received = {0};
+
+    const char *url = getenv("EDR_TSS_URL");
+    if(!url || !*url)
     {
-        snprintf(paths[i], sizeof(paths[i]), "%s/%s.im4p", directory, components[i]);
+        url = EDR_TSS_URL_DEFAULT;
     }
 
-    snprintf(boot_ticket, sizeof(boot_ticket), "%s/boot.im4m", directory);
-    snprintf(restore_ticket, sizeof(restore_ticket), "%s/restore.im4m", directory);
-    snprintf(boot_digest, sizeof(boot_digest), "%s/boot.digest", directory);
-    snprintf(boot_manifest, sizeof(boot_manifest), "%s/boot-manifest.im4p", directory);
-
-    char ecid_string[19];
-    char nonce_string[65];
-
-    snprintf(ecid_string, sizeof(ecid_string), "0x%016" PRIx64, ecid);
-    for(int i = 0; i < 32; i++)
+    plist_get_string_val(plist_dict_get_item(manifest, "ProductBuildVersion"), &build);
+    if(!build || !ecid)
     {
-        snprintf(nonce_string + i * 2, 3, "%02x", (unsigned int)nonce[i]);
+        goto cleanup;
     }
 
-    /* extract and validate all generic payloads */
+    request = plist_new_dict();
+    plist_dict_set_item(request, "ApECID", plist_new_uint(ecid));
+    plist_dict_set_item(request, "ApNonce", plist_new_data((const char *)nonce, 32));
+    plist_dict_set_item(request, "BuildVersion", plist_new_string(build));
+
+    plist_t digests = plist_new_dict();
+
+    plist_dict_set_item(request, "Manifest", digests);
+
+    edr_log(EDR_LOG_INFO, "Measuring firmware components...");
+
     for(int i = 0; i < 10; i++)
     {
         size_t size = 0;
 
-        uint8_t *payload = edr_epsw_extract_component(epsw, manifest, components[i], &size);
+        uint8_t *payload = edr_epsw_extract_component( epsw, manifest, components[i], &size);
         if(!payload)
         {
             goto cleanup;
         }
 
-        int err = edr_tss_write(paths[i], payload, size);
+        uint8_t digest[64];
+
+        int rc = edr_tss_digest(payload, size, digest);
         free(payload);
-        if(err != 0)
+        if(rc)
         {
             goto cleanup;
         }
+
+        plist_dict_set_item(digests, components[i], plist_new_data((const char *)digest, sizeof(digest)));
     }
 
-    /* persistent installation authorization */
-    edr_log(EDR_LOG_INFO, "Requesting installed boot manifest...");
-
-    char *boot_args[] = {
-        (char *)tool,
-        "--ecid", ecid_string,
-        "--nonce", nonce_string,
-        "manifest", (char *)keys,
-        boot_ticket,
-        paths[0], paths[1], paths[2],
-        paths[3], paths[4],
-        NULL
-    };
-
-    if(edr_tss_exec(tool, boot_args) != 0)
+    plist_to_xml(request, &xml, &xml_size);
+    if(!xml || !xml_size)
     {
         goto cleanup;
     }
 
-    tss->boot_ticket = edr_tss_read(boot_ticket, &tss->boot_ticket_size);
-    if(!tss->boot_ticket)
+    if(curl_global_init(CURL_GLOBAL_DEFAULT) != CURLE_OK)
     {
         goto cleanup;
     }
 
-    edr_log(EDR_LOG_SUCCESS, "Received %s", "BootManifest");
-
-    /* bind the restore session to the installation IM4M */
-    uint8_t digest[64];
-    EVP_MD_CTX *ctx = EVP_MD_CTX_new();
-    if(!ctx)
+    curl_initialized = 1;
+    curl = curl_easy_init();
+    if(!curl)
     {
         goto cleanup;
     }
 
-    int hashed = EVP_DigestInit_ex(ctx, EVP_shake256(), NULL) == 1 && EVP_DigestUpdate(ctx, tss->boot_ticket, tss->boot_ticket_size) == 1 && EVP_DigestFinalXOF(ctx, digest, sizeof(digest)) == 1;
-    EVP_MD_CTX_free(ctx);
-
-    if(!hashed || edr_tss_write(boot_digest, digest, sizeof(digest)) != 0)
+    headers = curl_slist_append(NULL, "Content-Type: application/xml");
+    if(!headers)
     {
         goto cleanup;
     }
 
-    char *bman_args[] = { (char *)tool, "pack", "bman", "Authorized Installed Boot Manifest", boot_digest, boot_manifest, NULL };
-    if(edr_tss_exec(tool, bman_args) != 0)
+    curl_easy_setopt(curl, CURLOPT_URL, url);
+    curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
+    curl_easy_setopt(curl, CURLOPT_POST, 1L);
+
+    curl_easy_setopt(curl, CURLOPT_POSTFIELDS, xml);
+    curl_easy_setopt(curl, CURLOPT_POSTFIELDSIZE, (long)xml_size);
+
+    curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, edr_tss_receive);
+    curl_easy_setopt(curl, CURLOPT_WRITEDATA, &received);
+
+    curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 10L);
+    curl_easy_setopt(curl, CURLOPT_TIMEOUT, 60L);
+
+    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 1L);
+    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 2L);
+    curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 0L);
+    curl_easy_setopt(curl, CURLOPT_PROTOCOLS_STR, "http,https");
+
+    edr_log(EDR_LOG_INFO, "Contacting TSS server %s...", url);
+
+    CURLcode rc = curl_easy_perform(curl);
+    if(rc != CURLE_OK)
+    {
+        edr_log(EDR_LOG_ERROR, "TSS connection failed: %s", curl_easy_strerror(rc));
+        goto cleanup;
+    }
+
+    long http_status = 0;
+    curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &http_status);
+    if(!received.data || !received.size)
     {
         goto cleanup;
     }
 
-    tss->boot_manifest = edr_tss_read(boot_manifest, &tss->boot_manifest_size);
-    if(!tss->boot_manifest)
+    plist_from_xml((const char *)received.data, (uint32_t)received.size, &response);
+    if(!response || plist_get_node_type(response) != PLIST_DICT)
     {
         goto cleanup;
     }
 
-    /* nonce restore authorization */
-    edr_log(EDR_LOG_INFO, "Requesting personalized restore ticket...");
-
-    char *restore_args[] = {
-        (char *)tool,
-        "--ecid", ecid_string,
-        "--nonce", nonce_string,
-        "manifest", (char *)keys,
-        restore_ticket,
-        paths[5], paths[6], paths[7],
-        paths[8], paths[9],
-        boot_manifest,
-        NULL
-    };
-
-    if(edr_tss_exec(tool, restore_args) != 0)
+    plist_t status_node = plist_dict_get_item(response, "Status");
+    uint64_t status = UINT64_MAX;
+    if(status_node && plist_get_node_type(status_node) == PLIST_UINT)
     {
+        plist_get_uint_val(status_node, &status);
+    }
+
+    if(http_status != 200 || status != 0)
+    {
+        char *message = NULL;
+        plist_get_string_val(plist_dict_get_item(response, "Message"), &message);
+        edr_log(EDR_LOG_ERROR, "TSS rejected firmware: %s", message ? message : "Authorization failed");
+        free(message);
         goto cleanup;
     }
 
-    tss->restore_ticket = edr_tss_read(
-        restore_ticket, &tss->restore_ticket_size
-    );
-
-    if(!tss->restore_ticket)
+    if(edr_tss_get_data(response, "BootManifest", &tss->boot_ticket, &tss->boot_ticket_size) ||
+       edr_tss_get_data(response, "ApImg4Ticket", &tss->restore_ticket, &tss->restore_ticket_size) ||
+       edr_tss_get_data(response, "RestoreBootManifest", &tss->boot_manifest, &tss->boot_manifest_size))
     {
         goto cleanup;
     }
-
-    edr_log(EDR_LOG_SUCCESS, "Received %s", "ApImg4Ticket");
+    edr_log(EDR_LOG_SUCCESS, "Received BootManifest");
+    edr_log(EDR_LOG_SUCCESS, "Received ApImg4Ticket");
+    edr_log(EDR_LOG_SUCCESS, "Received RestoreBootManifest");
     result = 0;
 
 cleanup:
-    for(int i = 0; i < 10; i++)
+    if(curl)
     {
-        unlink(paths[i]);
+        curl_easy_cleanup(curl);
     }
 
-    unlink(boot_ticket);
-    unlink(restore_ticket);
-    unlink(boot_digest);
-    unlink(boot_manifest);
+    curl_slist_free_all(headers);
 
-    rmdir(directory);
+    if(curl_initialized)
+    {
+        curl_global_cleanup();
+    }
 
-    if(result != 0)
+    free(build);
+    free(xml);
+    free(received.data);
+
+    plist_free(request);
+    plist_free(response);
+
+    if(result)
     {
         edr_tss_free(tss);
         edr_log(EDR_LOG_ERROR, "TSS request failed");
@@ -321,10 +324,10 @@ cleanup:
 }
 
 uint8_t *edr_tss_personalize(const edr_tss_t *tss,
-                            zip_t *epsw,
-                            plist_t manifest,
-                            const char *component,
-                            size_t *size)
+                             zip_t *epsw,
+                             plist_t manifest,
+                             const char *component,
+                             size_t *size)
 {
     size_t im4p_size = 0;
     uint8_t *im4p = NULL;
