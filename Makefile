@@ -108,6 +108,9 @@ run-dfu-verbose: all $(NVRAM_TOOL)
 	$(NVRAM_TOOL) -f "$(NVRAM)" boot-args=-v
 	sh ./bootd.sh
 
+run-quick: $(EMEX64VM) $(EDEVICERESTORE_TOOL)
+	./bootpublic.sh
+
 Build/Shira_Linux_1.0.0_1A1_Restore.epsw:
 	linux/build.sh
 
