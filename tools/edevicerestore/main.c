@@ -134,7 +134,7 @@ int main(int argc, char *argv[])
     }
 
     int zip_error = 0;
-    zip_t *epsw = zip_open(argv[1], ZIP_RDONLY, &zip_error);
+    zip_t *epsw = zip_open(argv[optind], ZIP_RDONLY, &zip_error);
     if(epsw == NULL)
     {
         edr_log(EDR_LOG_ERROR, "couldn't open EPSW");
