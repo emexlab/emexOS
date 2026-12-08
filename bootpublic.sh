@@ -70,7 +70,11 @@ log "Starting an emex64vm in DFU mode"
 VM_PID=$!
 
 # Restore
-"$HERE/Build/edevicerestore" --latest
+if [ "$(uname -s)" = "Linux" ]; then
+    LD_PRELOAD="$HERE/Build/irecovery/lib/libusb_udc.so" "$HERE/Build/edevicerestore" --latest
+else
+    "$HERE/Build/edevicerestore" --latest
+fi
 
 wait "$VM_PID"
 VM_PID=
