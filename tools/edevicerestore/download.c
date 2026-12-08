@@ -293,7 +293,7 @@ static int choose_firmware(const struct firmware *choices, size_t count)
     printf("The following firmwares are currently being signed for %s:\n", PRODUCT_TYPE);
     for(size_t i = 0; i < count; i++)
     {
-        printf("  [%zu] %s (build %s)\n", i + 1, choices[i].version, choices[i].build);
+        printf(" [%zu] %s (build %s)\n", i + 1, choices[i].version, choices[i].build);
     }
 
     for(;;)
