@@ -160,7 +160,7 @@ int main(int argc, char *argv[])
        (download_only && !(latest || build)) ||
        ((latest || build || list) ? argc != optind : argc-optind != 1))
     {
-        fprintf(stderr, "Invalid options; use --help\n");
+        fprintf(stderr, "Invalid options, use --help\n");
         return 1;
     }
 
