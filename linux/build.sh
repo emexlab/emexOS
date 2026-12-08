@@ -277,6 +277,8 @@ PY_SYSTEM
     e2fsck -fy "$image"
     resize2fs -M "$image"
 
+    debugfs -w -R "rmdir /lost+found" "$image"
+
     echo '== sealing System volume'
     SSV_METADATA=$(python3 "$HOST_DIR/seal_system.py" "$image")
     eval "$SSV_METADATA"
