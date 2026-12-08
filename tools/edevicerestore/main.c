@@ -30,6 +30,8 @@
 #include <zip.h>
 #include <plist/plist.h>
 #include <libusb.h>
+#include <stdbool.h>
+#include <getopt.h>
 #include "epsw.h"
 #include "recovery.h"
 #include "restore.h"
@@ -98,9 +100,36 @@ restore_mode_step_t restore_mode_steps[] = {
 
 int main(int argc, char *argv[])
 {
-    if(argc < 2)
+    bool save_shsh = false;
+
+    static const struct option options[] = {
+        { "save-shsh", no_argument, NULL, 's' },
+        { "help",      no_argument, NULL, 'h' },
+        { NULL,        0,           NULL,  0  }
+    };
+
+    int opt;
+    while((opt = getopt_long(argc, argv, "sh", options, NULL)) != -1)
     {
-        fprintf(stderr, "Usage: %s <epsw archive path>\n", argv[0]);
+        switch(opt)
+        {
+            case 's':
+                save_shsh = true;
+                break;
+            case 'h':
+                printf("Usage: %s [options] <epsw archive>\n"
+                       "  -s, --save-shsh  Save SHSH2 blob\n"
+                       "  -h, --help       Show this help\n",
+                       argv[0]);
+                return 0;
+            default:
+                return 1;
+        }
+    }
+
+    if(argc - optind != 1)
+    {
+        fprintf(stderr, "Usage: %s [options] <epsw archive>\n", argv[0]);
         return 1;
     }
 
@@ -203,7 +232,7 @@ int main(int argc, char *argv[])
     }
 
     edr_log(EDR_LOG_INFO, "Requesting TSS authorization...");
-    if(edr_tss_request(&tss, epsw, manifest, info->ecid, ap_nonce) != 0)
+    if(edr_tss_request(&tss, epsw, manifest, info->ecid, ap_nonce, save_shsh) != 0)
     {
         goto fail_close_device;
     }

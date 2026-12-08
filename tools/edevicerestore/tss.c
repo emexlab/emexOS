@@ -26,6 +26,11 @@
 #include <stdint.h>
 #include <openssl/evp.h>
 #include <curl/curl.h>
+#include <sys/stat.h>
+#include <inttypes.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <unistd.h>
 
 #include "tss.h"
 #include "img4.h"
@@ -124,11 +129,109 @@ void edr_tss_free(edr_tss_t *tss)
     memset(tss, 0, sizeof(*tss));
 }
 
+static int edr_tss_save_blob(plist_t request,
+                             plist_t response,
+                             uint64_t ecid,
+                             const char *build,
+                             const uint8_t nonce[32])
+{
+    char nonce_hex[65];
+    char path[512];
+
+    for(int i = 0; i < 32; i++)
+    {
+        snprintf(nonce_hex + i * 2, 3, "%02x", nonce[i]);
+    }
+
+    if(mkdir("shsh", 0700) != 0 && errno != EEXIST)
+    {
+        return -1;
+    }
+
+    int length = snprintf(path, sizeof(path), "shsh/%" PRIu64 "_EmexGeneric1,1_%s_%s.shsh2", ecid, build, nonce_hex);
+    if(length < 0 || (size_t)length >= sizeof(path))
+    {
+        return -1;
+    }
+
+    plist_t blob = plist_copy(request);
+    if(!blob)
+    {
+        return -1;
+    }
+
+    plist_dict_set_item(blob, "DeviceClass", plist_new_string("e642500ap"));
+    plist_dict_set_item(blob, "ProductType", plist_new_string("EmexGeneric1,1"));
+    plist_dict_set_item(blob, "BlobVersion", plist_new_uint(1));
+
+    static const char *tickets[] = {
+        "BootManifest",
+        "ApImg4Ticket",
+        "RestoreBootManifest"
+    };
+
+    for(int i = 0; i < 3; i++)
+    {
+        plist_t node = plist_dict_get_item(response, tickets[i]);
+        if(!node || plist_get_node_type(node) != PLIST_DATA)
+        {
+            plist_free(blob);
+            return -1;
+        }
+        plist_dict_set_item(blob, tickets[i], plist_copy(node));
+    }
+
+    char *xml = NULL;
+    uint32_t size = 0;
+
+    plist_to_xml(blob, &xml, &size);
+    plist_free(blob);
+    if(!xml || !size)
+    {
+        free(xml);
+        return -1;
+    }
+
+    int fd = open(path, O_WRONLY | O_CREAT | O_EXCL, 0600);
+    if(fd < 0)
+    {
+        free(xml);
+        return -1;
+    }
+
+    FILE *file = fdopen(fd, "wb");
+    if(!file)
+    {
+        close(fd);
+        unlink(path);
+        free(xml);
+        return -1;
+    }
+
+    int ok = fwrite(xml, 1, size, file) == size;
+    if(fclose(file) != 0)
+    {
+        ok = 0;
+    }
+
+    free(xml);
+    if(!ok)
+    {
+        unlink(path);
+        return -1;
+    }
+
+    edr_log(EDR_LOG_SUCCESS, "Saved SHSH2 blob: %s", path);
+
+    return 0;
+}
+
 int edr_tss_request(edr_tss_t *tss,
                     zip_t *epsw,
                     plist_t manifest,
                     uint64_t ecid,
-                    const uint8_t nonce[32])
+                    const uint8_t nonce[32],
+                    bool save_shsh)
 {
     static const char *components[] = {
         "LLB",
@@ -292,6 +395,12 @@ int edr_tss_request(edr_tss_t *tss,
     edr_log(EDR_LOG_SUCCESS, "Received BootManifest");
     edr_log(EDR_LOG_SUCCESS, "Received ApImg4Ticket");
     edr_log(EDR_LOG_SUCCESS, "Received RestoreBootManifest");
+
+    if(save_shsh && edr_tss_save_blob(request, response, ecid, build, nonce) != 0)
+    {
+        edr_log(EDR_LOG_WARNING, "Failed to save SHSH2 blob");
+    }
+
     result = 0;
 
 cleanup:
