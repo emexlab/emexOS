@@ -1,0 +1,11 @@
+#!/bin/sh
+set -eu
+
+DATA=/mnt/Data
+FIRMLINKS=/usr/share/firmlinks
+REGISTER=/sys/fs/firmlinks/register
+
+{
+    printf '%s\n' "$DATA"
+    cat "$FIRMLINKS"
+} | dd of="$REGISTER" bs=4096 count=1 iflag=fullblock status=none

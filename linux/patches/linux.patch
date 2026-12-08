@@ -163,3 +163,138 @@ diff --git a/fs/proc_namespace.c b/fs/proc_namespace.c
  	static const struct proc_fs_opts fs_opts[] = {
 +		{ SB_RESTORERAMDISK, ",restoreramdisk" },
  		{ SB_SYNCHRONOUS, ",sync" },
+diff --git a/fs/Kconfig b/fs/Kconfig
+--- a/fs/Kconfig
++++ b/fs/Kconfig
+@@ -4,6 +4,14 @@
+ #
+
+ menu "File systems"
+
++config FIRMLINKS
++	bool "Native filesystem firmlinks"
++	default n
++	help
++	  Enable transparent bidirectional directory associations
++	  between filesystems without symbolic links or bind mounts.
++	  Intended for unified System and Data volume layouts.
++
+ # Use unaligned word dcache accesses
+ config DCACHE_WORD_ACCESS
+diff --git a/fs/Makefile b/fs/Makefile
+--- a/fs/Makefile
++++ b/fs/Makefile
+@@ -143,1 +143,3 @@
+ obj-$(CONFIG_RESCTRL_FS)	+= resctrl/
++
++obj-$(CONFIG_FIRMLINKS)	+= firmlink.o
+diff --git a/fs/namei.c b/fs/namei.c
+--- a/fs/namei.c
++++ b/fs/namei.c
+@@ -22,6 +22,7 @@
+ #include <linux/fs.h>
+ #include <linux/filelock.h>
+ #include <linux/namei.h>
++#include <linux/firmlink.h>
+ #include <linux/pagemap.h>
+ #include <linux/sched/mm.h>
+ #include <linux/fsnotify.h>
+@@ -1632,7 +1633,8 @@
+ 	path->dentry = dentry;
+ 	if (nd->flags & LOOKUP_RCU) {
+ 		unsigned int seq = nd->next_seq;
+-		if (likely(__follow_mount_rcu(nd, path)))
++		if (likely(__follow_mount_rcu(nd, path)) &&
++		    !firmlink_match(path, false))
+ 			return 0;
+ 		// *path and nd->next_seq might've been clobbered
+ 		path->mnt = nd->path.mnt;
+@@ -1644,6 +1646,30 @@
+ 	ret = traverse_mounts(path, &jumped, &nd->total_link_count, nd->flags);
+ 	if (jumped)
+ 		nd->state |= ND_JUMPED;
++	if (!ret && firmlink_match(path, false)) {
++		struct path target;
++
++		if (!capable(CAP_SYS_ADMIN))
++			ret = -EACCES;
++		else if (nd->flags & (LOOKUP_IS_SCOPED | LOOKUP_NO_XDEV))
++			ret = -EXDEV;
++		else if (!nd->root.mnt)
++			ret = set_root(nd);
++		if (!ret && (!firmlink_root_ok(&nd->root) ||
++		    !firmlink_find(path, false, &target) ||
++		    !path_is_under(&target, &nd->root)))
++			ret = -EXDEV;
++		if (!ret) {
++			path_get(&target);
++			dput(path->dentry);
++			if (path->mnt != nd->path.mnt)
++				mntput(path->mnt);
++			*path = target;
++			if (path->mnt == nd->path.mnt)
++				mntput(path->mnt);
++			nd->state |= ND_JUMPED;
++		}
++	}
+ 	if (unlikely(ret)) {
+ 		dput(path->dentry);
+ 		if (path->mnt != nd->path.mnt)
+@@ -2027,6 +2053,8 @@
+ 
+ 	if (path_equal(&nd->path, &nd->root))
+ 		goto in_root;
++	if (firmlink_match(&nd->path, true))
++		return ERR_PTR(-ECHILD);
+ 	if (unlikely(nd->path.dentry == nd->path.mnt->mnt_root)) {
+ 		struct path path;
+ 		unsigned seq;
+@@ -2067,6 +2095,22 @@
+ 
+ 	if (path_equal(&nd->path, &nd->root))
+ 		goto in_root;
++	if (firmlink_match(&nd->path, true)) {
++		struct path source;
++
++		if (!capable(CAP_SYS_ADMIN))
++			return ERR_PTR(-EACCES);
++		if ((nd->flags & (LOOKUP_IS_SCOPED | LOOKUP_NO_XDEV)) ||
++		    !firmlink_root_ok(&nd->root) ||
++		    !firmlink_find(&nd->path, true, &source) ||
++		    !path_is_under(&source, &nd->root))
++			return ERR_PTR(-EXDEV);
++		path_get(&source);
++		path_put(&nd->path);
++		nd->path = source;
++		nd->inode = source.dentry->d_inode;
++		nd->state |= ND_JUMPED;
++	}
+ 	if (unlikely(nd->path.dentry == nd->path.mnt->mnt_root)) {
+ 		struct path path;
+ 
+diff --git a/fs/d_path.c b/fs/d_path.c
+--- a/fs/d_path.c
++++ b/fs/d_path.c
+@@ -5,3 +5,4 @@
+ #include <linux/fs_struct.h>
+ #include <linux/fs.h>
++#include <linux/firmlink.h>
+ #include <linux/slab.h>
+@@ -105,4 +106,16 @@
+ 	while (dentry != root->dentry || &mnt->mnt != root->mnt) {
+-		const struct dentry *parent = READ_ONCE(dentry->d_parent);
++		const struct dentry *parent;
++		struct path current_path = {
++			.dentry = (struct dentry *)dentry,
++			.mnt = (struct vfsmount *)&mnt->mnt,
++		};
++		struct path source;
++
++		if (firmlink_root_ok(root) && firmlink_find(&current_path, true, &source)) {
++			dentry = source.dentry;
++			mnt = real_mount(source.mnt);
++			continue;
++		}
++		parent = READ_ONCE(dentry->d_parent);
+ 
+ 		if (dentry == mnt->mnt.mnt_root) {

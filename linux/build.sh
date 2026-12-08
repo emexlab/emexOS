@@ -140,6 +140,7 @@ build_system() (
         --enable DM_VERITY \
         --enable CRYPTO_SHA256 \
         --enable EMEX64_SSV \
+        --enable FIRMLINKS \
         --set-str LSM capability \
         --set-str INITRAMFS_SOURCE ''
 
@@ -229,7 +230,9 @@ PY_SYSTEM
 
     done < "$stage/usr/share/firmlinks"
 
-    chmod 755 "$stage/usr/lib/systemd/system-generators/emex64-firmlink-generator"
+    chmod 755 "$stage/usr/lib/systemd/firmlink"
+    mkdir -p "$stage/usr/lib/systemd/system/local-fs.target.requires"
+    ln -sf ../firmlink.service "$stage/usr/lib/systemd/system/local-fs.target.requires/firmlink.service"
 
     # boot payloads live on the Firmware partition
     rm -rf "$stage/boot"
@@ -291,8 +294,10 @@ PY_SYSTEM
     SSV_CMDLINE="$SSV_CMDLINE rootflags=noload"
     SSV_CMDLINE="$SSV_CMDLINE dm-mod.waitfor=PARTLABEL=System"
     SSV_CMDLINE="$SSV_CMDLINE dm-mod.create=\"$DM_TABLE\""
-    SSV_CMDLINE="$SSV_CMDLINE quiet loglevel=0"
-    SSV_CMDLINE="$SSV_CMDLINE systemd.show_status=false bootlogo"
+    #SSV_CMDLINE="$SSV_CMDLINE quiet loglevel=0"
+    SSV_CMDLINE="$SSV_CMDLINE loglevel=7 ignore_loglevel"
+    #SSV_CMDLINE="$SSV_CMDLINE systemd.show_status=false bootlogo"
+    SSV_CMDLINE="$SSV_CMDLINE systemd.show_status=true"
 
     echo '== building SSV-enabled Linux kernel'
 

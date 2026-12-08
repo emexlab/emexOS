@@ -181,7 +181,7 @@ static void emex64fb_copyarea(struct fb_info *info, const struct fb_copyarea *ar
 		return;
 	}
 
-	/* down the screen, hush hush =3 */
+	/* up the screen, hush hush =3 */
 	if(area->dy > area->sy)
 	{
 		for(y = h; y-- > 0;)
@@ -395,7 +395,6 @@ static int __init emex64_fb_init(void)
 	}
 
 	info->fbops = &emex64fb_ops;
-	/* reads are RAM and copies one instruction; with room, it pans */
 	info->flags = FBINFO_HWACCEL_COPYAREA | FBINFO_HWACCEL_FILLRECT | FBINFO_READS_FAST;
 	if(fb_lines > b->fb_height)
 	{

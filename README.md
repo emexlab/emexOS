@@ -14,5 +14,5 @@
 - [x] adding Signed System Volume (SSV)
 - [x] getting rid of the deprecated UEFI support in the linux kernel
 - [x] fix networking
-- [ ] kernel level firmlink support
+- [x] kernel level firmlink support
 - [ ] `/private` path and mounts

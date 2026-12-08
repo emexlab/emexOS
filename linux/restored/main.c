@@ -899,6 +899,73 @@ out:
     reply("OK", "SystemVerified");
 }
 
+static int initialize_data(void)
+{
+    int rc = -1;
+
+    if(mkdir("/run/System", 0755) && errno != EEXIST)
+    {
+        return -1;
+    }
+
+    if(mkdir("/run/Data", 0755) && errno != EEXIST)
+    {
+        return -1;
+    }
+
+    if(mount(NAND "p2", "/run/System", "ext4", MS_RDONLY | MS_NOSUID | MS_NODEV | MS_NOEXEC, "noload"))
+    {
+        return -1;
+    }
+
+    if(mount(NAND "p3", "/run/Data", "ext4", MS_NOSUID | MS_NODEV | MS_NOEXEC, NULL))
+    {
+        umount("/run/System");
+        return -1;
+    }
+
+    char *const args[] = {
+        "/bin/sh",
+        "-ec",
+        "while read -r source target; do\n"
+        "    case \"$source\" in\n"
+        "        ''|\\#*) continue ;;\n"
+        "    esac\n"
+        "    mkdir -p \"/run/Data/$target\"\n"
+        "    cp -aT \"/run/System$source\" "
+        "\"/run/Data/$target\"\n"
+        "done < /run/System/usr/share/firmlinks\n",
+        NULL
+    };
+
+    rc = run(args, NULL);
+    if(!rc)
+    {
+        int fd = open("/run/Data", O_RDONLY | O_DIRECTORY);
+        if(fd < 0)
+        {
+            rc = -1;
+        }
+        else
+        {
+            rc = syncfs(fd);
+            close(fd);
+        }
+    }
+
+    if(umount("/run/Data"))
+    {
+        rc = -1;
+    }
+
+    if(umount("/run/System"))
+    {
+        rc = -1;
+    }
+
+    return rc;
+}
+
 static void finish_restore(void)
 {
     int dir = -1, published = 0, ok = 0;
@@ -906,6 +973,14 @@ static void finish_restore(void)
     if(state != SYSTEM_VERIFIED || !active_session())
     {
         reply("Error", "Verified System required");
+        return;
+    }
+
+    reply("Log", "Initializing Data volume");
+
+    if(initialize_data())
+    {
+        fail("Data initialization failed");
         return;
     }
 
