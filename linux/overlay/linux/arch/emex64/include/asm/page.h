@@ -12,11 +12,7 @@
 #define KERNEL_LOAD			_AC(0x1000000, UL)
 #define EFI_HEADER_SIZE		0x1000
 
-#ifdef CONFIG_RANDOMIZE_BASE
-#define EARLY_MAP	(_AC(1, UL) << 30)
-#else
-#define EARLY_MAP	(_AC(64, UL) << 20)
-#endif /* CONFIG_RANDOMIZE_BASE */
+#define EARLY_MAP (_AC(64, UL) << 20)
 
 #ifndef __ASSEMBLER__
 

@@ -11,13 +11,18 @@
 
 #define EARLY_PTES	(EARLY_MAP >> PAGE_SHIFT)
 #define EARLY_PMDS	(EARLY_PTES / 1024)
+#define EARLY_POOL_PAGES 128
+#define EARLY_INDEX_MASK 1023
+#define EARLY_PUD_SHIFT 33
+#define EARLY_PMD_SHIFT 23
+#define EARLY_PGD_SHIFT 43
 #define PTE_KERNEL	(_PAGE_PRESENT | _PAGE_ACCESSED | _PAGE_DIRTY | _PAGE_READ | _PAGE_WRITE | _PAGE_EXEC)
 #define PTE_MMIO	(_PAGE_PRESENT | _PAGE_ACCESSED | _PAGE_DIRTY | _PAGE_READ | _PAGE_WRITE | _PAGE_MMIO)
 
 .macro call_setup_traps
 	mov r1, 0
 	cmov CR_SCRATCH, r1
-	mov r1, handle_exception
+	add r1, pc, handle_exception@pcrel
 	cmov CR_TVEC, r1
 	mov r1, STAT_TRAPS
 	cmov CR_STAT, r1
@@ -54,6 +59,95 @@ ENTRY(_start)
 
 .Lbootinfo_copy:
     cpym r1, r0, r2
+#ifdef CONFIG_RANDOMIZE_BASE
+#error "Native eBoot bootstrap requires kernel side KASLR disabled"
+#endif
+#ifdef CONFIG_RELOCATABLE
+	add r7, pc, _text@pcrel
+	mov r8, KERNEL_LOAD
+	sub r8, r7, r8
+	bz r8, .Lfixups_done@pcrel
+	add r9, pc, _end@pcrel
+	sub r9, r9, r7
+	mov r6, PAGE_OFFSET + KERNEL_LOAD
+	add r1, pc, __rela_dyn_start@pcrel
+	add r2, pc, __rela_dyn_end@pcrel
+.Lrela_next:
+	cmp r1, r2
+	be .Lrelr_begin@pcrel
+	ldq r3, [r1 + 8]
+	bz r3, .Lrela_skip@pcrel
+	cmp r3, 10	/* R_EMEX64_RELATIVE */
+	bne .Leboot_bad_map@pcrel
+	ldq r3, r1
+	cmp r3, r6
+	blt .Leboot_bad_map@pcrel
+	sub r3, r3, r6
+	add r4, r3, 8
+	cmp r9, r4
+	blt .Leboot_bad_map@pcrel
+	add r3, r3, r7
+	ldq r4, [r1 + 16]
+	add r4, r4, r8
+	stq r3, r4
+.Lrela_skip:
+	add r1, r1, 24
+	b .Lrela_next@pcrel
+.Lrelr_begin:
+	add r1, pc, __relr_dyn_start@pcrel
+	add r2, pc, __relr_dyn_end@pcrel
+	mov r5, 0
+.Lrelr_next:
+	cmp r1, r2
+	be .Lfixups_done@pcrel
+	ldq r3, r1
+	add r1, r1, 8
+	and r4, r3, 1
+	bz r4, .Lrelr_address@pcrel
+	/* Bitmap entries describe the following 63 words. */
+	shr r3, r3, 1
+	mov r0, 63
+.Lrelr_bitmap:
+	and r4, r3, 1
+	bz r4, .Lrelr_advance@pcrel
+	cmp r5, r6
+	blt .Leboot_bad_map@pcrel
+	sub r4, r5, r6
+	add r4, r4, 8
+	cmp r9, r4
+	blt .Leboot_bad_map@pcrel
+	sub r4, r4, 8
+	add r4, r4, r7
+	push r9
+	ldq r9, r4
+	add r9, r9, r8
+	stq r4, r9
+	pop r9
+.Lrelr_advance:
+	add r5, r5, 8
+	shr r3, r3, 1
+	sub r0, r0, 1
+	bz r0, .Lrelr_next@pcrel
+	b .Lrelr_bitmap@pcrel
+.Lrelr_address:
+	mov r5, r3
+	cmp r5, r6
+	blt .Leboot_bad_map@pcrel
+	sub r4, r5, r6
+	add r4, r4, 8
+	cmp r9, r4
+	blt .Leboot_bad_map@pcrel
+	sub r4, r4, 8
+	add r4, r4, r7
+	push r9
+	ldq r9, r4
+	add r9, r9, r8
+	stq r4, r9
+	pop r9
+	add r5, r5, 8
+	b .Lrelr_next@pcrel
+.Lfixups_done:
+#endif /* CONFIG_RELOCATABLE */
 	add r1, pc, early_pte@pcrel
 	mov r2, 0
 1:	shl r3, r2, _PAGE_PFN_SHIFT
@@ -87,95 +181,75 @@ ENTRY(_start)
 	add r1, pc, trampoline_pg_dir@pcrel
 	stq r1, r3
 	stq [r1 + 512 * 8], r3
-
-#ifdef CONFIG_RANDOMIZE_BASE
-	add r1, pc, emex64_kaslr_offset@pcrel
-	ldq r5, r1
-	bz r5, .Leboot_check@pcrel
-	b .Leboot_map_done@pcrel
-#endif
-.Leboot_check:
 	add r7, pc, _text@pcrel
-	mov r8, KERNEL_LOAD
-	cmp r7, r8
-	blt .Leboot_alias@pcrel
-	cmp r8, r7
-	blt .Leboot_alias@pcrel
-	b .Leboot_map_done@pcrel
-
-.Leboot_alias:
-	and r5, r7, (PAGE_SIZE - 1)
-	bz r5, .Leboot_align_link@pcrel
-	b .Leboot_bad_map@pcrel
-.Leboot_align_link:
-	and r5, r8, (PAGE_SIZE - 1)
-	bz r5, .Leboot_range@pcrel
-	b .Leboot_bad_map@pcrel
-.Leboot_range:
-	add r5, pc, .Lvirt@pcrel
-	cmp r5, EARLY_MAP
-	blt .Leboot_copy@pcrel
-	b .Leboot_bad_map@pcrel
-.Leboot_copy:
-	add r1, pc, early_high_pte@pcrel
-	add r2, pc, early_pte@pcrel
-	mov r3, (EARLY_PTES * 8)
-	cpym r1, r2, r3
 	add r9, pc, _end@pcrel
-	shr r4, r8, PAGE_SHIFT
-	shl r4, r4, 3
-	add r1, pc, early_high_pte@pcrel
-	add r1, r1, r4
-.Leboot_patch_pte:
-	cmp r7, r9
-	blt .Leboot_patch_one@pcrel
-	b .Leboot_high_pmd@pcrel
-.Leboot_patch_one:
-	cmp r8, EARLY_MAP
-	blt .Leboot_patch_in_range@pcrel
+	and r3, r7, (PAGE_SIZE - 1)
+	bz r3, .Lkernel_sparse_start@pcrel
 	b .Leboot_bad_map@pcrel
-.Leboot_patch_in_range:
-	shr r3, r7, PAGE_SHIFT
-	shl r3, r3, _PAGE_PFN_SHIFT
-	or r3, r3, PTE_KERNEL
-	stq r1, r3
-	add r1, r1, 8
-	add r7, r7, PAGE_SIZE
-	add r8, r8, PAGE_SIZE
-	b .Leboot_patch_pte@pcrel
-
-.Leboot_high_pmd:
-	add r1, pc, early_high_pmd@pcrel
-	add r2, pc, early_high_pte@pcrel
-	mov r4, 0
-.Leboot_high_pmd_loop:
-	shr r3, r2, PAGE_SHIFT
-	shl r3, r3, _PAGE_PFN_SHIFT
-	or r3, r3, _PAGE_TABLE
-	stq r1, r3
-	add r1, r1, 8
-	add r2, r2, PAGE_SIZE
-	add r4, r4, 1
-	cmp r4, EARLY_PMDS
-	blt .Leboot_high_pmd_loop@pcrel
-
-	add r2, pc, early_high_pmd@pcrel
-	shr r3, r2, PAGE_SHIFT
-	shl r3, r3, _PAGE_PFN_SHIFT
-	or r3, r3, _PAGE_TABLE
-	add r1, pc, early_high_pud@pcrel
-	stq r1, r3
+.Lkernel_sparse_start:
+	add r4, pc, early_table_pool@pcrel
+	add r5, pc, early_table_pool_end@pcrel
+.Lkernel_sparse_page:
+	cmp r7, r9
+	blt .Lkernel_sparse_one@pcrel
+	b .Leboot_map_done@pcrel
+.Lkernel_sparse_one:
+	shr r3, r7, EARLY_PGD_SHIFT
+	bz r3, .Lkernel_pud@pcrel
+	b .Leboot_bad_map@pcrel
+.Lkernel_pud:
+	add r6, pc, early_pud@pcrel
+	shr r2, r7, EARLY_PUD_SHIFT
+	and r2, r2, EARLY_INDEX_MASK
+	shl r2, r2, 3
+	add r6, r6, r2
+	ldq r3, r6
+	bz r3, .Lkernel_new_pmd@pcrel
+	shr r3, r3, _PAGE_PFN_SHIFT
+	shl r1, r3, PAGE_SHIFT
+	b .Lkernel_pmd@pcrel
+.Lkernel_new_pmd:
+	cmp r4, r5
+	be .Leboot_bad_map@pcrel
+	mov r1, r4
+	add r4, r4, PAGE_SIZE
 	shr r3, r1, PAGE_SHIFT
 	shl r3, r3, _PAGE_PFN_SHIFT
 	or r3, r3, _PAGE_TABLE
-	add r1, pc, trampoline_pg_dir@pcrel
-	stq [r1 + 512 * 8], r3
-	b .Leboot_map_done@pcrel
+	stq r6, r3
+.Lkernel_pmd:
+	shr r2, r7, EARLY_PMD_SHIFT
+	and r2, r2, EARLY_INDEX_MASK
+	shl r2, r2, 3
+	add r6, r1, r2
+	ldq r3, r6
+	bz r3, .Lkernel_new_pte@pcrel
+	shr r3, r3, _PAGE_PFN_SHIFT
+	shl r1, r3, PAGE_SHIFT
+	b .Lkernel_pte@pcrel
+.Lkernel_new_pte:
+	cmp r4, r5
+	be .Leboot_bad_map@pcrel
+	mov r1, r4
+	add r4, r4, PAGE_SIZE
+	shr r3, r1, PAGE_SHIFT
+	shl r3, r3, _PAGE_PFN_SHIFT
+	or r3, r3, _PAGE_TABLE
+	stq r6, r3
+.Lkernel_pte:
+	shr r2, r7, PAGE_SHIFT
+	and r3, r2, EARLY_INDEX_MASK
+	shl r3, r3, 3
+	add r1, r1, r3
+	shl r2, r2, _PAGE_PFN_SHIFT
+	or r2, r2, PTE_KERNEL
+	stq r1, r2
+	add r7, r7, PAGE_SIZE
+	b .Lkernel_sparse_page@pcrel
 
 .Leboot_bad_map:
-.Leboot_bad_halt:
 	hlt
-	b .Leboot_bad_halt@pcrel
+	b .Leboot_bad_map@pcrel
 .Leboot_map_done:
 	add r1, pc, early_mmio_pte@pcrel
 	mov r2, 0
@@ -209,25 +283,17 @@ ENTRY(_start)
 	shl r3, r3, 8
 	or r3, r3, PTB_ON
 	cmov CR_PTB, r3
-	mov r1, .Lvirt
+	add r1, pc, .Lvirt@pcrel
+	mov r2, PAGE_OFFSET
+	add r1, r1, r2
 	b r1
 .Lvirt:
-    mov sp, init_thread_union + THREAD_SIZE - 8
+    add sp, pc, init_thread_union@pcrel
+	add sp, sp, THREAD_SIZE - 8
 	mov fp, 0
-	mov tp, init_task
+	add tp, pc, init_task@pcrel
 	call_setup_traps
-#ifdef CONFIG_RANDOMIZE_BASE
-	ldq r1, emex64_kaslr_offset
-	bz r1, 7f@pcrel
-	b 8f@pcrel
-7:	mov r0, emex64_boot_info
-	bl relocate_kernel@plt
-	ldq r1, emex64_reloc_entry
-	bz r1, 8f@pcrel
-	ldq r0, emex64_reloc_info
-	b r1
-8:
-#endif /* CONFIG_RANDOMIZE_BASE */
+
 #ifdef CONFIG_EMEX64_PAC_KERNEL
 	mov r1, 0
 	cmov CR_KPAC, r1
@@ -243,7 +309,7 @@ ENTRY(_start)
 	cmov CR_PAC, r1
 5:
 #endif
-	mov r0, emex64_boot_info
+	add r0, pc, emex64_boot_info@pcrel
 	bl setup_boot_info@plt
 	bl start_kernel@plt
 3:	hlt
@@ -256,17 +322,23 @@ ENTRY(secondary_start)
 	shl r3, r3, 8
 	or r3, r3, PTB_ON
 	cmov CR_PTB, r3
-	mov r1, .Lsecondary_virt
+	add r1, pc, .Lsecondary_virt@pcrel
+	mov r2, PAGE_OFFSET
+	add r1, r1, r2
 	b r1
 .Lsecondary_virt:
-	ldq r1, secondary_ptb
+	add r1, pc, secondary_ptb@pcrel
+	ldq r1, r1
 	cmov CR_PTB, r1
-	ldq sp, secondary_sp
+	add r1, pc, secondary_sp@pcrel
+	ldq sp, r1
 	mov fp, 0
-	ldq tp, secondary_task
+	add r1, pc, secondary_task@pcrel
+	ldq tp, r1
 	call_setup_traps
 #ifdef CONFIG_EMEX64_PAC_KERNEL
-	ldq r1, secondary_kpac
+	add r1, pc, secondary_kpac@pcrel
+	ldq r1, r1
 	cmov CR_KPAC, r1
 	bz r1, 6f@pcrel
 	cmov CR_IAKEY, r1
@@ -299,9 +371,6 @@ early_mmio_pte:
 	.space PAGE_SIZE
 
 	.balign PAGE_SIZE
-early_high_pud:
-	.space PAGE_SIZE
-early_high_pmd:
-	.space PAGE_SIZE
-early_high_pte:
-	.space EARLY_PTES * 8
+early_table_pool:
+	.space EARLY_POOL_PAGES * PAGE_SIZE
+early_table_pool_end:

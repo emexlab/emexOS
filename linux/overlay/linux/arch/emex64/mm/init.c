@@ -21,7 +21,7 @@ static void *__init early_table(void)
 	void *p = memblock_alloc(PAGE_SIZE, PAGE_SIZE);
 	if(!p)
 	{
-		/* Sam gives us our RAM BACK! :< */
+		/* Sam give us our RAM BACK! :< */
 		panic("no memory for page tables\n");
 	}
 	return p;
@@ -110,6 +110,7 @@ void __init paging_init(void)
 
 	memblock_set_bottom_up(true);
 	map_linear(0, EARLY_MAP, false);
+	map_linear(__pa_symbol(_text), PAGE_ALIGN(__pa_symbol(_end)), false);
 	map_mmio();
 	csr_write(CR_PTB, emex64_ptb(swapper_pg_dir));
 	map_linear(EARLY_MAP, memblock_end_of_DRAM(), true);

@@ -175,7 +175,7 @@ config EMEX64_PAC_KERNEL
 	default y
 
 config RELOCATABLE
-	bool
+	def_bool y
 
 config RANDOMIZE_BASE
 	bool "Randomize the address of the kernel image (KASLR)"

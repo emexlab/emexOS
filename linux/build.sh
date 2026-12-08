@@ -131,6 +131,7 @@ build_system() (
             LLVM="$EMEX64_LLVM/" \
             CLANG_TARGET_FLAGS_emex64=emex64-linux-gnu \
             HOSTCC="$HOSTCC" \
+            LDFLAGS_vmlinux="-pie --no-dynamic-linker -z notext" \
             EXTRAVERSION="${LINUX_LOCALVERSION:-}" \
             LOCALVERSION= "$@"
     )
@@ -383,6 +384,7 @@ kmake() (
         LLVM="$EMEX64_LLVM/" \
         CLANG_TARGET_FLAGS_emex64=emex64-linux-gnu \
         HOSTCC="$HOSTCC" \
+        LDFLAGS_vmlinux="-pie --no-dynamic-linker -z notext" \
         EXTRAVERSION="${LINUX_LOCALVERSION:-}" \
         LOCALVERSION= "$@"
 )

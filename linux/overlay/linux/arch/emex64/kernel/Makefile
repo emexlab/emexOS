@@ -12,7 +12,6 @@ quiet_cmd_stubcheck = STUBCHK $<
 		touch $@
 
 obj-$(CONFIG_SMP) += smp.o
-obj-$(CONFIG_RELOCATABLE) += relocate.o
 obj-$(CONFIG_MODULES) += module.o
 obj-$(CONFIG_PERF_EVENTS) += perf_callchain.o
 obj-$(CONFIG_GENERIC_GETTIMEOFDAY) += vdso.o vdso/

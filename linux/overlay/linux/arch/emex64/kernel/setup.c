@@ -1846,8 +1846,14 @@ void __init setup_arch(char **cmdline_p)
     pr_info("emex64: %lu MiB of RAM, %lu cores, console on the %s\n", b->memory_size >> 20, b->cores, emex64_display ? "screen" : "UART");
     parse_early_param();
     memblock_add(0, b->memory_size);
-    memblock_reserve(0, __pa_symbol(_text) - kaslr_offset());
-    memblock_reserve(__pa_symbol(_text), kernel_end - __pa_symbol(_text));
+    if(b->firmware_end > b->memory_size || kernel_end > b->memory_size || __pa_symbol(_text) >= kernel_end)
+    {
+        panic("emex64: invalid boot memory layout");
+    }
+    if(memblock_reserve(0, max_t(phys_addr_t, PAGE_SIZE, b->firmware_end)) || memblock_reserve(__pa_symbol(_text), kernel_end - __pa_symbol(_text)))
+    {
+        panic("emex64: cannot reserve boot memory");
+    }
     if(b->efi_mmap)
     {
         emex64_efi_reserve();
@@ -1860,7 +1866,7 @@ void __init setup_arch(char **cmdline_p)
     min_low_pfn = 0;
     max_low_pfn = max_pfn = PFN_DOWN(memblock_end_of_DRAM());
     high_memory = __va(max_low_pfn << PAGE_SHIFT);
-    memblock_set_current_limit(64 << 20);
+    memblock_set_current_limit(EARLY_MAP);
     if(recovery)
         eboot_console_ready = eboot_console_prepare();
     paging_init();
