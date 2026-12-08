@@ -53,3 +53,6 @@ tzdata
 git
 wget
 curl
+libplist
+libgeneral
+img4tool

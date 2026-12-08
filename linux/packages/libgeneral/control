@@ -1,0 +1,3 @@
+Section: libs
+Depends: libc6, libgcc
+Description: libgeneral: general-purpose C++ utility library

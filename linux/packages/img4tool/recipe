@@ -1,0 +1,20 @@
+version=0.197
+needs="libgeneral libplist openssl"
+
+fetch() {
+    clone "$SRC/img4tool" master \
+        https://github.com/tihmstar/img4tool.git
+
+    if [ -f "$SRC/img4tool/.git/shallow" ]; then
+        git -C "$SRC/img4tool" fetch --unshallow
+    fi
+
+    [ -x "$SRC/img4tool/configure" ] || (
+        cd "$SRC/img4tool"
+        autoreconf -fi
+    )
+}
+
+build() {
+    autotools img4tool -- --disable-static --without-libfwkeyfetch --without-compression
+}

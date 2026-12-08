@@ -1,0 +1,18 @@
+version=0.1
+
+fetch() {
+    clone "$SRC/libgeneral" master https://github.com/tihmstar/libgeneral.git
+
+    if [ -f "$SRC/libgeneral/.git/shallow" ]; then
+        git -C "$SRC/libgeneral" fetch --unshallow
+    fi
+
+    [ -x "$SRC/libgeneral/configure" ] || (
+        cd "$SRC/libgeneral"
+        autoreconf -fi
+    )
+}
+
+build() {
+    autotools libgeneral -- --disable-static
+}
