@@ -2,7 +2,17 @@
 set -e
 
 HERE=$(cd "$(dirname "$0")" && pwd)
-ECID=$(cat "$HERE/eBoot/Build/ecid")
+
+ECID_FILE="$HERE/eBoot/Build/ecid"
+
+if [ ! -s "$ECID_FILE" ]; then
+    mkdir -p "$HERE/eBoot/Build"
+    ECID="0x$(openssl rand -hex 8)"
+    printf '%s\n' "$ECID" > "$ECID_FILE"
+    printf '\033[1;94m=> Generated ECID: %s\033[0m\n' "$ECID"
+else
+    ECID=$(cat "$ECID_FILE")
+fi
 
 VM_PID=
 TSS_PID=
