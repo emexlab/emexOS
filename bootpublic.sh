@@ -97,7 +97,6 @@ fi
 log "Starting an emex64vm in DFU mode"
 
 "$VM" \
-    -f "$FIRMWARE" \
     --ecid "$ECID" \
     --display on \
     --display:resolution 1280 720 \
