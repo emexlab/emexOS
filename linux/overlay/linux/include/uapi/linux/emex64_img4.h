@@ -17,5 +17,6 @@ struct emex64_img4_device {
 };
 
 #define EMEX64_IM4M_GET_DEVICE _IOR('I', 0x40, struct emex64_img4_device)
+#define EMEX64_IM4M_COMMIT_NONCE _IO('I', 0x41)
 
 #endif /* _UAPI_LINUX_EMEX64_IMG4_H */

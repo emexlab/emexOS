@@ -964,6 +964,19 @@ static int initialize_data(void)
     return rc;
 }
 
+static int commit_boot_nonce(void)
+{
+    int fd = open("/dev/install-im4m", O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+    if(fd < 0)
+    {
+        return -1;
+    }
+
+    int rc = ioctl(fd, EMEX64_IM4M_COMMIT_NONCE, 0);
+    close(fd);
+    return rc;
+}
+
 static void finish_restore(void)
 {
     int dir = -1, published = 0, ok = 0;
@@ -1033,6 +1046,13 @@ out:
     if(!ok)
     {
         fail("Final boot commit failed");
+        return;
+    }
+
+    reply("Log", "Committing BootNonce");
+    if(!active_session() || commit_boot_nonce())
+    {
+        fail("BootNonce commit failed");
         return;
     }
 
