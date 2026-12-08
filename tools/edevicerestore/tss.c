@@ -217,6 +217,7 @@ int edr_tss_request(edr_tss_t *tss,
     char *boot_args[] = {
         (char *)tool,
         "--ecid", ecid_string,
+        "--nonce", nonce_string,
         "manifest", (char *)keys,
         boot_ticket,
         paths[0], paths[1], paths[2],

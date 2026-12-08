@@ -466,8 +466,6 @@ static int load_trust(void)
         return -1;
     }
 
-    memset(trusted_device.nonce_hash, 0, sizeof(trusted_device.nonce_hash));
-
     trusted = 1;
     return 0;
 }
