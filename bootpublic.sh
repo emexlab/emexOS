@@ -9,14 +9,9 @@ TSS_PID=
 TSS_DB=
 
 VM="$HERE/EmexToolchain/build/bin/emex64vm"
-FIRMWARE="$HERE/eBoot/Build/img4/securerom.img"
-
-IMG4="$HERE/eBoot/Build/tools/img4"
-KEYS="$HOME/.emexlabs/img4"
 EPSW="$HERE/Build/Shira_1.0.0_1A1_Restore.epsw"
 
 export PATH="$HERE/Build/irecovery/bin:$PATH"
-export EDR_TSS_URL="http://127.0.0.1:8080/tss/controller?action=2"
 
 cleanup()
 {
@@ -49,39 +44,6 @@ if nc -z 127.0.0.1 8080 2>/dev/null; then
     log "Port 8080 is already in use"
     exit 1
 fi
-
-TSS_DB=$(mktemp -d)
-
-log "Registering firmware with TSS"
-
-"$IMG4" register "$TSS_DB" 1A1 "$EPSW"
-
-log "Starting local TSS server"
-
-"$IMG4" serve "$KEYS" "$TSS_DB" 8080 &
-TSS_PID=$!
-
-attempt=0
-
-until curl -fsS --max-time 1 \
-    http://127.0.0.1:8080/health >/dev/null 2>&1
-do
-    if ! kill -0 "$TSS_PID" 2>/dev/null; then
-        log "TSS server failed to start"
-        exit 1
-    fi
-
-    attempt=$((attempt + 1))
-
-    if [ "$attempt" -ge 50 ]; then
-        log "TSS server startup timed out"
-        exit 1
-    fi
-
-    sleep 0.1
-done
-
-log "TSS server is ready"
 
 # NAND
 rm -rf "$HERE/Build/public.img"
