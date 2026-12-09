@@ -209,16 +209,14 @@ diff --git a/fs/namei.c b/fs/namei.c
  			return 0;
  		// *path and nd->next_seq might've been clobbered
  		path->mnt = nd->path.mnt;
-@@ -1644,6 +1646,30 @@
+@@ -1644,6 +1646,28 @@
  	ret = traverse_mounts(path, &jumped, &nd->total_link_count, nd->flags);
  	if (jumped)
  		nd->state |= ND_JUMPED;
 +	if (!ret && firmlink_match(path, false)) {
 +		struct path target;
 +
-+		if (!capable(CAP_SYS_ADMIN))
-+			ret = -EACCES;
-+		else if (nd->flags & (LOOKUP_IS_SCOPED | LOOKUP_NO_XDEV))
++		if (nd->flags & (LOOKUP_IS_SCOPED | LOOKUP_NO_XDEV))
 +			ret = -EXDEV;
 +		else if (!nd->root.mnt)
 +			ret = set_root(nd);
@@ -240,7 +238,7 @@ diff --git a/fs/namei.c b/fs/namei.c
  	if (unlikely(ret)) {
  		dput(path->dentry);
  		if (path->mnt != nd->path.mnt)
-@@ -2027,6 +2053,8 @@
+@@ -2027,6 +2051,8 @@
  
  	if (path_equal(&nd->path, &nd->root))
  		goto in_root;
@@ -249,15 +247,13 @@ diff --git a/fs/namei.c b/fs/namei.c
  	if (unlikely(nd->path.dentry == nd->path.mnt->mnt_root)) {
  		struct path path;
  		unsigned seq;
-@@ -2067,6 +2095,22 @@
+@@ -2067,6 +2093,20 @@
  
  	if (path_equal(&nd->path, &nd->root))
  		goto in_root;
 +	if (firmlink_match(&nd->path, true)) {
 +		struct path source;
 +
-+		if (!capable(CAP_SYS_ADMIN))
-+			return ERR_PTR(-EACCES);
 +		if ((nd->flags & (LOOKUP_IS_SCOPED | LOOKUP_NO_XDEV)) ||
 +		    !firmlink_root_ok(&nd->root) ||
 +		    !firmlink_find(&nd->path, true, &source) ||

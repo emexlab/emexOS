@@ -56,7 +56,7 @@ bool firmlink_match(const struct path *path, bool reverse)
 
 bool firmlink_root_ok(const struct path *root)
 {
-	return smp_load_acquire(&nr_links) && root->mnt && path_equal(root, &system_root) && current->nsproxy && current->nsproxy->mnt_ns == init_task.nsproxy->mnt_ns;
+	return smp_load_acquire(&nr_links) && root->mnt && path_equal(root, &system_root);
 }
 
 static ssize_t register_store(struct kobject *kobj, struct kobj_attribute *attr, const char *buf, size_t count)
