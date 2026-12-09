@@ -1,6 +1,111 @@
 # ShiraOS 1.0 (SweetPotato)
 
-## Security Features
+## Introduction
+
+ShiraOS is a operating system developed by emexLabs for the emex64 computer architecture. It aims to provide a secure and tightly integrated operating system comparable to macOS while retaining a familiar UNIX userspace(like macOS xD).
+
+### Development Status
+
+| Property         | Value       |
+|------------------|-------------|
+| Product          | ShiraOS     |
+| Version          | 1.0.0       |
+| Build Train      | SweetPotato |
+| Build Generation | 1A          |
+| Release Stage    | Internal    |
+| Architecture     | emex64      |
+| Kernel           | Linux       |
+| Bootloader       | eBoot       |
+| Firmware Format  | IMG4        |
+| Restore Format   | EPSW        |
+
+ShiraOS is currently under active development. Internal builds may contain incomplete features, breaking changes and stability issues.
+
+### System Architecture
+
+ShiraOS separates the operating system into three primary volumes:
+
+| Volume   | Purpose                                                  |
+|----------|----------------------------------------------------------|
+| Firmware | Bootloaders, kernelcache and boot resources (all signed) |
+| System   | Read-only, cryptographically sealed operating system     |
+| Data     | User data, mutable configurations and optional software  |
+
+Firmlinks making it able for Data paths to be reachable in the System volume.
+
+### Package Management
+
+ShiraOS does not ship apt or dpkg on its Signed System Volume (unlike emex64 linux from the past testing).
+
+Instead, ShiraOS will use SPU (Shira Package Utility), a native package manager designed to install additional software into `/opt/bootstrap` without modifying the sealed operating system.
+
+The bootstrap environment is optional and is not included in the default installation.
+
+### Building
+
+Build a new official internal firmware image(--new-build increments the build number and creates a git tag):
+
+```sh
+./linux/build.sh --new-build
+```
+
+Rebuild the System Signed Volume:
+
+```sh
+./build.sh --system-only
+```
+
+Rebuild the restore ramdisk:
+
+```sh
+./build.sh --ramdisk-only
+```
+
+Package the restore archive(can be used in DFU):
+
+```sh
+./build.sh --epsw-only
+```
+
+Official builds automatically receive a incremented build number and an annotated git tag upon successful completion.
+
+### Booting
+
+Boot and restore using locally built firmware(only locally valid and to devices that use your trust chain):
+
+```sh
+./boot.sh local
+```
+
+Boot using publicly distributed firmware:
+
+```sh
+./boot.sh public
+```
+
+Boot an existing installation without restoring:
+
+```sh
+./boot.sh --keep-nand --no-restore local
+```
+
+### Versioning
+
+ShiraOS uses build identifiers consisting of a generation number, release train letter and sequential build number.
+
+For example, `1A3` identifies build 3 of the 1A release train.
+
+Release metadata is maintained centrally in `linux/VERSIONS`. The same metadata is used by the operating system, EPSW restore archives and build tooling.
+
+### License
+
+ShiraOS is licensed under the emexLabs Public Source License, version 1.2 (EPSL 1.2).
+
+See `LICENSE` for the full license terms.
+
+## Todo
+
+### Security Features
 - [x] Personalized restores and secure boot
 - [x] KTRR **(Kernel Text Read-Only Region)**
 - [x] PAC **(Pointer Authentication Codes)**
@@ -10,7 +115,7 @@
 - [ ] EMFI **(Emex Mobile File Integrity)** (the copy peste is crezy)
 - [x] KASLR **(Kernel Address Space Layout Randomization)**
 
-## Todo
+### Todo
 - [x] removing apt/dpkg (since those won't be on SSV, we will write our own package manager `spu` aka "Shira Package Utility" which will install packages into `/opt/bootstrap` since rootfs will be read-only and `/opt/bootstrap` won't exist by default you have to install it with a bash script later)
 - [x] adding Signed System Volume (SSV)
 - [x] getting rid of the deprecated UEFI support in the linux kernel
@@ -18,6 +123,7 @@
 - [x] kernel level firmlink support
 - [x] Make `/etc` read-write, so create `/etc` in DATA volume initialization and use a `/etc` firmlink
 - [x] `/private` path and mounts, instead of using `/mnt`, use `/private/etc`, `/private/preboot`, `/private/var`, etc
+- [ ] fix firmlink problems in VFS (certain operations dont work)
 - [ ] extend kernel level firmlink support to support a not defined amount of firmlinks
 - [ ] fix rebooting
 - [ ] add OTA update support, so people don't have to DFU every time
