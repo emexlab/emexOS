@@ -25,6 +25,8 @@ set -euo pipefail
 
 HERE=$(cd "$(dirname "$0")" && pwd)
 
+source "$HERE/linux/VERSIONS"
+
 VM="$HERE/EmexToolchain/build/bin/emex64vm"
 BOOTROM="$HERE/eBoot/Build/img4/securerom.img"
 IMG4="$HERE/eBoot/Build/tools/img4"
@@ -34,8 +36,8 @@ ECID_FILE="$HERE/eBoot/Build/ecid"
 LOCAL_NAND="$HERE/linux/Build/user.img"
 PUBLIC_NAND="$HERE/Build/public.img"
 
-EPSW="$HERE/Build/Shira_1.0.0_1B1v_Restore.epsw"
-BUILD_ID="1B1v"
+EPSW="$HERE/Build/Shira_${SHIRA_VERSION}_${SHIRA_BUILD}_Restore.epsw"
+BUILD_ID="$SHIRA_BUILD"
 TSS_PORT="8080"
 MEM_GB="8"
 ECID=""

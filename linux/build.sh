@@ -42,16 +42,18 @@ SRC=${SRC:-$HERE/src}
 BUILD=${BUILD:-$HERE/build-gnu}
 
 package_epsw() {
-    echo "== creating EPSW restore archive"
+    echo "== creating $SHIRA_RELEASE_TYPE EPSW restore archive"
     mkdir -p "$HERE/../Build"
+
     "$HERE/../eBoot/Build/tools/img4" epsw \
         "$HERE/.." \
         linux \
         ShiraOS \
-        1.0.0 \
-        1B1u \
+        "$SHIRA_VERSION" \
+        "$SHIRA_BUILD" \
+        "$SHIRA_RELEASE_TYPE" \
         EmexGeneric1,1 \
-        "$HERE/../Build/Shira_1.0.0_1B1u_Restore.epsw"
+        "$HERE/../Build/Shira_${SHIRA_VERSION}_${SHIRA_BUILD}_Restore.epsw"
 }
 
 if [ "${1:-}" = "--epsw-only" ]; then
@@ -87,6 +89,32 @@ package_restore() {
            "$PLD_OUT/im4p/$name.im4p"
     done
 }
+
+generate_version_files() (
+    ROOT=$1
+    DISPLAY="ShiraOS $SHIRA_VERSION $SHIRA_STAGE"
+
+    mkdir -p "$ROOT/usr/lib" "$ROOT/etc"
+
+    rm -f "$ROOT/usr/lib/os-release" "$ROOT/usr/lib/issue"
+
+    cat > "$ROOT/usr/lib/os-release" <<EOF
+NAME="ShiraOS"
+PRETTY_NAME="$DISPLAY"
+VERSION="$SHIRA_VERSION $SHIRA_STAGE"
+VERSION_ID="$SHIRA_VERSION"
+BUILD_ID="$SHIRA_BUILD"
+ID=shira
+HOME_URL="https://emexlabs.org/"
+EOF
+
+    printf '%s (%s) %s\n' \
+        "$DISPLAY" "$SHIRA_BUILD" '\r (\l)' \
+        > "$ROOT/usr/lib/issue"
+
+    ln -sfn ../usr/lib/os-release "$ROOT/etc/os-release"
+    ln -sfn ../usr/lib/issue "$ROOT/etc/issue"
+)
 
 build_system() (
     set -eu
@@ -223,6 +251,8 @@ PY_SYSTEM
     tar -xf "$archive" -C "$stage"
 
     cp -a "$HERE/rootfs-gnu/." "$stage/"
+
+    generate_version_files "$stage"
 
     mkdir -p "$stage/private/preboot"
     mkdir -p "$stage/private/system"
@@ -1958,7 +1988,7 @@ find "$ROOT/usr" -type f \( -perm -u+x -o -name '*.so*' \) | while read -r f; do
         "$EMEX64_LLVM/llvm-strip" --strip-unneeded "$f" 2>/dev/null || true
     fi
 done
-(cd "$HERE/rootfs-gnu" && tar cf - --exclude '*etc/os-release' .) | (cd "$ROOT" && tar xf -)
+(cd "$HERE/rootfs-gnu" && tar cf - .) | (cd "$ROOT" && tar xf -)
 (cd "$HERE/rootfs-gnu" && find . -mindepth 1) | while read -r p; do
     if [ -L "$ROOT/$p" ] || [ ! -e "$ROOT/$p" ]; then
         continue
@@ -1996,6 +2026,7 @@ if [ -d "$ROOT/usr/sbin" ] && [ ! -L "$ROOT/usr/sbin" ]; then
 fi
 chmod 600 "$ROOT/etc/shadow" "$ROOT/etc/gshadow"
 : > "$ROOT/etc/machine-id"
+generate_version_files "$ROOT"
 ln -sf ../usr/lib/os-release "$ROOT/etc/os-release"
 case $KEYMAP in
 de) echo "KEYMAP=de-latin1-nodeadkeys" > "$ROOT/etc/vconsole.conf" ;;
