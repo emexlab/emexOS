@@ -19,3 +19,7 @@
 - [ ] Make `/etc` read-write, so create `/etc` in DATA volume initialization and use a `/etc` firmlink
 - [ ] `/private` path and mounts, instead of using `/mnt`, use `/private/etc`, `/private/preboot`, `/private/var`, etc
 - [ ] extend kernel level firmlink support to support a not defined amount of firmlinks
+- [ ] fix rebooting
+- [ ] add OTA update support, so people don't have to DFU every time
+- [ ] merge `bootd.sh` and `bootr.sh` into `boot.sh``
+- [ ] extend `patchlogo.sh` for the lols
