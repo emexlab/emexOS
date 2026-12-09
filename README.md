@@ -1,4 +1,4 @@
-# Shira
+# ShiraOS 1.0 (SweetPotato)
 
 ## Security Features
 - [x] Personalized restores and secure boot
