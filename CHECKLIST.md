@@ -7,7 +7,7 @@ Before anything gets released to the server, please make sure these conditions a
 - A new build was done with `linux/build.sh` (not with `--new-build`, only do `--new-build` when all conditions are met).
 - Make sure to test before you release please.
 - You must not leak your private keys in a build.
-- The release type can only be either `Internal` or `Release`.
+- The release type can only be either `Internal`, `Release` or `Debug`.
 - It must pass local TSS, before upload to the server.
 - Make sure to bump `SHIRA_STAGE` to the next number when uploading a build to the server.
 - When it is not a debug or internal build make sure to bump `SHIRA_VERSION` to the next number.
