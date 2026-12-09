@@ -146,5 +146,5 @@ clean-all: clean
 	rm -rf $(EMEXTOOLCHAIN)/llvm/build
 	rm -rf $(EMEXTOOLCHAIN)/llvm/install
 	rm -rf $(EMEXTOOLCHAIN)/llvm/llvm-project
-	-hdiutil eject linux/build-gnu/glibc-volume
+	-diskutil eject linux/build-gnu/glibc-volume
 	rm -rf linux/Build linux/build-gnu linux/debs linux/src
