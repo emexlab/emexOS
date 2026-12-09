@@ -5,21 +5,79 @@ set -eu
 # and I would say "hell, your right it is awful"
 # which is why I will rewrite it s0n tm in C
 
+export PATH=/usr/bin:/usr/sbin:/bin:/sbin
+
 DATA=/mnt/Data
 FIRMLINKS=/usr/share/firmlinks
 REGISTER=/sys/fs/firmlinks/register
 
-[ -e /proc/mounts ] || mount -t proc proc /proc
-[ -d /sys/fs ]     || mount -t sysfs sysfs /sys
-[ -c /dev/null ]   || mount -t devtmpfs devtmpfs /dev
+log()
+{
+    printf 'shira-init: %s\n' "$*"
+}
+
+fatal()
+{
+    log "FATAL: $*"
+
+    while true; do
+        sleep 3600
+    done
+}
+
+log "Mounting early filesystems"
+
+[ -e /proc/mounts ] ||
+    mount -t proc proc /proc ||
+    fatal "Failed to mount proc"
+
+[ -e "$REGISTER" ] ||
+    mount -t sysfs sysfs /sys ||
+    fatal "Failed to mount sysfs"
+
+[ -b /dev/nandp3 ] ||
+    mount -t devtmpfs devtmpfs /dev ||
+    fatal "Failed to mount devtmpfs"
+
+log "Mounting Data"
 
 if ! grep -qs " $DATA " /proc/mounts; then
-    mount -t ext4 -o rw,nosuid,nodev PARTLABEL=Data "$DATA"
+    mount -t ext4 -o rw,nosuid,nodev /dev/nandp3 "$DATA" ||
+        fatal "Failed to mount Data"
 fi
+
+log "Checking firmlink directories"
+
+while read -r source target; do
+    case "$source" in
+        ''|\#*) continue ;;
+    esac
+
+    [ -d "$source" ] ||
+        fatal "Missing System directory: $source"
+
+    [ -d "$DATA/$target" ] ||
+        fatal "Missing Data directory: $DATA/$target"
+
+    log "$source -> $DATA/$target"
+
+done < "$FIRMLINKS"
+
+log "Registering firmlinks"
 
 {
     printf '%s\n' "$DATA"
     cat "$FIRMLINKS"
-} | dd of="$REGISTER" bs=4096 count=1 iflag=fullblock status=none
+} | dd of="$REGISTER" bs=4096 count=1 iflag=fullblock status=none ||
+    fatal "Firmlink registration failed"
+
+log "Checking writable configuration"
+
+for name in passwd group fstab; do
+    [ -f "/etc/$name" ] ||
+        fatal "Missing /etc/$name"
+done
+
+log "Executing systemd"
 
 exec /usr/lib/systemd/systemd "$@"

@@ -310,7 +310,7 @@ PY_SYSTEM
     #SSV_CMDLINE="$SSV_CMDLINE quiet loglevel=0"
     SSV_CMDLINE="$SSV_CMDLINE loglevel=7 panic=0"
     #SSV_CMDLINE="$SSV_CMDLINE systemd.show_status=false bootlogo"
-    SSV_CMDLINE="$SSV_CMDLINE systemd.show_status=true systemd.log_level=debug systemd.log_target=console"
+    SSV_CMDLINE="$SSV_CMDLINE systemd.show_status=true systemd.log_level=info"
 
     echo '== building SSV-enabled Linux kernel'
 
