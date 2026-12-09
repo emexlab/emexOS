@@ -47,11 +47,11 @@ package_epsw() {
     "$HERE/../eBoot/Build/tools/img4" epsw \
         "$HERE/.." \
         linux \
-        Shira \
+        ShiraOS \
         1.0.0 \
-        1B1w \
+        1B1v \
         EmexGeneric1,1 \
-        "$HERE/../Build/Shira_1.0.0_1B1w_Restore.epsw"
+        "$HERE/../Build/Shira_1.0.0_1B1v_Restore.epsw"
 }
 
 if [ "${1:-}" = "--epsw-only" ]; then

@@ -78,6 +78,10 @@ for name in passwd group fstab; do
         fatal "Missing /etc/$name"
 done
 
+log "Mounting everything"
+
+mount -a
+
 log "Executing systemd"
 
 exec /usr/lib/systemd/systemd "$@"
