@@ -1,13 +1,13 @@
 # <file system>             <dir> <type> <options>          <dump> <pass>
 
 # Firmware
-/dev/nandp1 /mnt/Firmware ext4 ro,nosuid,nodev,noexec 0 0
+/dev/nandp1 /private/preboot ext4 ro,nosuid,nodev,noexec 0 0
 
 # Signed System Volume
 /dev/dm-0 / ext4 ro,noload 0 0
 
 # Data
-/dev/nandp3 /mnt/Data ext4 rw,nosuid,nodev 0 2
+/dev/nandp3 /private/data ext4 rw,nosuid,nodev 0 2
 
 # Temporary storage
 tmpfs /tmp tmpfs rw,nosuid,nodev,mode=1777 0 0

@@ -7,7 +7,7 @@ set -eu
 
 export PATH=/usr/bin:/usr/sbin:/bin:/sbin
 
-DATA=/mnt/Data
+DATA=/private/data
 FIRMLINKS=/usr/share/firmlinks
 REGISTER=/sys/fs/firmlinks/register
 

@@ -224,9 +224,9 @@ PY_SYSTEM
 
     cp -a "$HERE/rootfs-gnu/." "$stage/"
 
-    mkdir -p "$stage/mnt/Firmware"
-    mkdir -p "$stage/mnt/System"
-    mkdir -p "$stage/mnt/Data"
+    mkdir -p "$stage/private/preboot"
+    mkdir -p "$stage/private/system"
+    mkdir -p "$stage/private/data"
 
     while read -r target source; do
         case "$target" in
@@ -238,6 +238,7 @@ PY_SYSTEM
     done < "$stage/usr/share/firmlinks"
 
     # boot payloads live on the Firmware partition
+    rm -rf "$stage/mnt"
     rm -rf "$stage/boot"
     mkdir -p "$stage/boot"
     chmod 755 "$stage/boot"
@@ -265,7 +266,7 @@ PY_SYSTEM
               "$stage/usr/lib" \
               "$stage/usr/lib/systemd" \
               "$stage/etc" \
-              "$stage/mnt"
+              "$stage/private"
 
     chmod 700 "$stage/root"
     chmod 1777 "$stage/tmp"
