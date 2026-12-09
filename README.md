@@ -43,27 +43,42 @@ The bootstrap environment is optional and is not included in the default install
 
 ### Building
 
+#### Getting Started
+Before you build anything OS related, you need to run following commands:
+```bash
+# clones this repository and gets the latest submodules
+git clone https://github.com/emexlab/ShiraOS
+cd ShiraOS
+git submodule update --init --recursive
+
+# building everything that linux build script needs (also builds eBoot and EmexToolchain and so on for you)
+make all
+```
+Also it is recommended to use macOS to build.
+
+#### Finally my own build
+
 Build a new official internal firmware image(--new-build increments the build number and creates a git tag):
 
-```sh
+```bash
 ./linux/build.sh --new-build
 ```
 
 Rebuild the System Signed Volume:
 
-```sh
+```bash
 ./build.sh --system-only
 ```
 
 Rebuild the restore ramdisk:
 
-```sh
+```bash
 ./build.sh --ramdisk-only
 ```
 
 Package the restore archive(can be used in DFU):
 
-```sh
+```bash
 ./build.sh --epsw-only
 ```
 
@@ -73,19 +88,19 @@ Official builds automatically receive a incremented build number and an annotate
 
 Boot and restore using locally built firmware(only locally valid and to devices that use your trust chain):
 
-```sh
+```bash
 ./boot.sh local
 ```
 
 Boot using publicly distributed firmware:
 
-```sh
+```bash
 ./boot.sh public
 ```
 
 Boot an existing installation without restoring:
 
-```sh
+```bash
 ./boot.sh --keep-nand --no-restore local
 ```
 
