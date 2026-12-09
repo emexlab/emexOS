@@ -16,4 +16,5 @@
 - [x] getting rid of the deprecated UEFI support in the linux kernel
 - [x] fix networking
 - [x] kernel level firmlink support
-- [ ] `/private` path and mounts
+- [ ] Make `/etc` read-write, so create `/etc` in DATA volume initialization and use a `/etc` firmlink
+- [ ] `/private` path and mounts, instead of using `/mnt`, use `/private/etc`, `/private/preboot`, `/private/var`, etc
