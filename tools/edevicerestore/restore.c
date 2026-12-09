@@ -281,6 +281,11 @@ int edr_restore_receive_response(libusb_device_handle *client,
                 edr_log(EDR_LOG_SUCCESS, "Initializing Data volume");
                 goto skip_log;
             }
+            else if(strcmp(line, "Log Committing BootNonce") == 0)
+            {
+                edr_log(EDR_LOG_INFO, "Committing BootNonce");
+                goto skip_log;
+            }
 
             if(strncmp(line, "OK Ready", 8) == 0)
             {
