@@ -138,6 +138,7 @@ package_epsw() {
         "$SHIRA_VERSION" \
         "$SHIRA_BUILD" \
         "$SHIRA_RELEASE_TYPE" \
+        "$SHIRA_BUILD_TRAIN" \
         EmexGeneric1,1 \
         "$HERE/../Build/Shira_${SHIRA_VERSION}_${SHIRA_BUILD}_Restore.epsw"
 }
