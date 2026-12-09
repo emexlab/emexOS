@@ -307,10 +307,8 @@ PY_SYSTEM
     SSV_CMDLINE="$SSV_CMDLINE rootflags=noload"
     SSV_CMDLINE="$SSV_CMDLINE dm-mod.waitfor=PARTLABEL=System"
     SSV_CMDLINE="$SSV_CMDLINE dm-mod.create=\"$DM_TABLE\""
-    #SSV_CMDLINE="$SSV_CMDLINE quiet loglevel=0"
-    SSV_CMDLINE="$SSV_CMDLINE loglevel=7 panic=0"
-    #SSV_CMDLINE="$SSV_CMDLINE systemd.show_status=false bootlogo"
-    SSV_CMDLINE="$SSV_CMDLINE systemd.show_status=true systemd.log_level=info"
+    SSV_CMDLINE="$SSV_CMDLINE quiet loglevel=0"
+    SSV_CMDLINE="$SSV_CMDLINE systemd.show_status=false bootlogo"
 
     echo '== building SSV-enabled Linux kernel'
 
