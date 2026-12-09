@@ -144,3 +144,4 @@ See `LICENSE` for the full license terms.
 - [ ] add OTA update support, so people don't have to DFU every time
 - [ ] merge `bootd.sh` and `bootr.sh` into `boot.sh`
 - [ ] extend `patchlogo.sh` for the lols
+- [ ] allow changing `boot-args`, by just blocking boot arguments that change what gets mounted as what (aka keeping SSV enforcement, enforcing SSV lol)
