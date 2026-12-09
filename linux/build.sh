@@ -49,9 +49,9 @@ package_epsw() {
         linux \
         Shira \
         1.0.0 \
-        1B1x \
+        1B1w \
         EmexGeneric1,1 \
-        "$HERE/../Build/Shira_1.0.0_1B1x_Restore.epsw"
+        "$HERE/../Build/Shira_1.0.0_1B1w_Restore.epsw"
 }
 
 if [ "${1:-}" = "--epsw-only" ]; then
@@ -237,10 +237,6 @@ PY_SYSTEM
 
     done < "$stage/usr/share/firmlinks"
 
-    chmod 755 "$stage/usr/lib/systemd/firmlink"
-    mkdir -p "$stage/usr/lib/systemd/system/local-fs.target.requires"
-    ln -sf ../firmlink.service "$stage/usr/lib/systemd/system/local-fs.target.requires/firmlink.service"
-
     # boot payloads live on the Firmware partition
     rm -rf "$stage/boot"
     mkdir -p "$stage/boot"
@@ -274,9 +270,16 @@ PY_SYSTEM
     chmod 700 "$stage/root"
     chmod 1777 "$stage/tmp"
 
-    mke2fs -q -F -t ext4 -b 4096 -L System -m 0 \
-        -E root_owner=0:0 \
-        -d "$stage" "$image" 524288
+    echo '== staging /etc for Data volume'
+    STAGED_DATA=$BUILD/staged
+    rm -rf "$STAGED_DATA"
+    mkdir -p "$STAGED_DATA"
+    mv "$stage/etc" "$STAGED_DATA/etc"
+    mkdir -p "$stage/etc"
+    chmod 755 "$stage/etc"
+
+    echo '== creating SSV image'
+    mke2fs -q -F -t ext4 -b 4096 -L System -m 0 -E root_owner=0:0 -d "$stage" "$image" 524288
     
     echo '== normalizing System filesystem ownership'
     python3 "$HOST_DIR/fix_ownership.py" "$stage" "$image"
@@ -284,6 +287,7 @@ PY_SYSTEM
     e2fsck -fy "$image"
     resize2fs -M "$image"
 
+    echo '== SSV cannot break, breaking SSV means bootloop'
     debugfs -w -R "rmdir /lost+found" "$image"
 
     echo '== sealing System volume'
@@ -299,12 +303,14 @@ PY_SYSTEM
     DM_TABLE="$DM_TABLE sha256 $SSV_ROOT_HASH $SSV_SALT"
     DM_TABLE="$DM_TABLE 1 panic_on_corruption"
 
-    SSV_CMDLINE="root=/dev/dm-0 rootfstype=ext4 ro rootwait"
+    SSV_CMDLINE="root=/dev/dm-0 rootfstype=ext4 ro rootwait init=/init"
     SSV_CMDLINE="$SSV_CMDLINE rootflags=noload"
     SSV_CMDLINE="$SSV_CMDLINE dm-mod.waitfor=PARTLABEL=System"
     SSV_CMDLINE="$SSV_CMDLINE dm-mod.create=\"$DM_TABLE\""
-    SSV_CMDLINE="$SSV_CMDLINE quiet loglevel=0"
-    SSV_CMDLINE="$SSV_CMDLINE systemd.show_status=false bootlogo"
+    #SSV_CMDLINE="$SSV_CMDLINE quiet loglevel=0"
+    SSV_CMDLINE="$SSV_CMDLINE loglevel=7 panic=0"
+    #SSV_CMDLINE="$SSV_CMDLINE systemd.show_status=false bootlogo"
+    SSV_CMDLINE="$SSV_CMDLINE systemd.show_status=true systemd.log_level=debug systemd.log_target=console"
 
     echo '== building SSV-enabled Linux kernel'
 
@@ -669,6 +675,11 @@ EOF
     chmod 1777 "$RAMDISK/tmp"
 
     cp -a "$ROOT/usr/lib/"*.so* "$RAMDISK/usr/lib/"
+
+    STAGED_DATA=$BUILD/staged
+    [ -d "$STAGED_DATA/etc" ] || { echo "error: missing $STAGED_DATA/etc; run build_system first" >&2; exit 1; }
+    mkdir -p "$RAMDISK/staged"
+    cp -a "$STAGED_DATA/etc" "$RAMDISK/staged/etc"
 
     PLD_OUT=$HERE/Build
 
@@ -1991,7 +2002,6 @@ case $KEYMAP in
 de) echo "KEYMAP=de-latin1-nodeadkeys" > "$ROOT/etc/vconsole.conf" ;;
 *) echo "KEYMAP=$KEYMAP" > "$ROOT/etc/vconsole.conf" ;;
 esac
-ln -sf ../lib/systemd/systemd "$ROOT/usr/sbin/init"
 mkdir -p "$ROOT/etc/systemd/system/getty.target.wants"
 mkdir -p "$ROOT/etc/systemd/system/serial-getty@.service.d"
 cat > "$ROOT/etc/systemd/system/serial-getty@.service.d/term.conf" <<'EOF'

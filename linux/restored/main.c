@@ -932,7 +932,10 @@ static int initialize_data(void)
         "    mkdir -p \"/run/Data/$target\"\n"
         "    cp -aT \"/run/System$source\" "
         "\"/run/Data/$target\"\n"
-        "done < /run/System/usr/share/firmlinks\n",
+        "done < /run/System/usr/share/firmlinks\n"
+        "mkdir -p /run/Data/etc\n"
+        "cp -aT /staged/etc /run/Data/etc\n"
+        "chown -Rh 0:0 /run/Data/etc\n",
         NULL
     };
 

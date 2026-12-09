@@ -1,0 +1,25 @@
+#!/bin/sh
+set -eu
+
+# Apple would say "ewww, is this a bash script?? as a init process?!?"
+# and I would say "hell, your right it is awful"
+# which is why I will rewrite it s0n tm in C
+
+DATA=/mnt/Data
+FIRMLINKS=/usr/share/firmlinks
+REGISTER=/sys/fs/firmlinks/register
+
+[ -e /proc/mounts ] || mount -t proc proc /proc
+[ -d /sys/fs ]     || mount -t sysfs sysfs /sys
+[ -c /dev/null ]   || mount -t devtmpfs devtmpfs /dev
+
+if ! grep -qs " $DATA " /proc/mounts; then
+    mount -t ext4 -o rw,nosuid,nodev PARTLABEL=Data "$DATA"
+fi
+
+{
+    printf '%s\n' "$DATA"
+    cat "$FIRMLINKS"
+} | dd of="$REGISTER" bs=4096 count=1 iflag=fullblock status=none
+
+exec /usr/lib/systemd/systemd "$@"
