@@ -49,9 +49,9 @@ package_epsw() {
         linux \
         ShiraOS \
         1.0.0 \
-        1B1v \
+        1B1u \
         EmexGeneric1,1 \
-        "$HERE/../Build/Shira_1.0.0_1B1v_Restore.epsw"
+        "$HERE/../Build/Shira_1.0.0_1B1u_Restore.epsw"
 }
 
 if [ "${1:-}" = "--epsw-only" ]; then
