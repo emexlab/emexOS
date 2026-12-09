@@ -20,6 +20,92 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 HOST_DIR=$HERE/host
 . "$HERE/VERSIONS"
 
+# Allocate a new official build
+if [ "${1:-}" = "--new-build" ]; then
+    shift
+
+    case "$#:$*" in
+        0:|1:--no-fetch) ;;
+        *)
+            echo "usage: build.sh --new-build [--no-fetch]" >&2
+            exit 1
+            ;;
+    esac
+
+    lock="$HERE/.new-build.lock"
+
+    mkdir "$lock" || {
+        echo "error: another new build is active (or lock is stale)" >&2
+        exit 1
+    }
+
+    trap 'rm -f "$lock/VERSIONS"; rmdir "$lock"' EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+
+    if [ -n "$(git -C "$HERE" status --porcelain)" ]; then
+        echo "error: commit your changes before allocating a new build" >&2
+        exit 1
+    fi
+
+    python3 - "$HERE/VERSIONS" "$lock/VERSIONS" <<'PY'
+import os
+import pathlib
+import re
+import shutil
+import sys
+
+path, temp = map(pathlib.Path, sys.argv[1:])
+text = path.read_text()
+
+if len(re.findall(r'^SHIRA_BUILD_NUMBER=', text, re.M)) != 1:
+    sys.exit("error: expected exactly one SHIRA_BUILD_NUMBER")
+
+text, count = re.subn(
+    r'^SHIRA_BUILD_NUMBER=([0-9]+)$',
+    lambda m: f'SHIRA_BUILD_NUMBER={int(m[1]) + 1}',
+    text,
+    flags=re.M
+)
+
+if count != 1:
+    sys.exit("error: invalid SHIRA_BUILD_NUMBER")
+
+temp.write_text(text)
+shutil.copymode(path, temp)
+os.replace(temp, path)
+PY
+
+    . "$HERE/VERSIONS"
+
+    echo "== allocated ShiraOS build $SHIRA_BUILD"
+
+    BUILD_MESSAGE="ShiraOS $SHIRA_VERSION $SHIRA_RELEASE_TYPE build $SHIRA_BUILD"
+
+    if git -C "$HERE" show-ref --verify --quiet "refs/tags/$SHIRA_BUILD"; then
+        echo "error: build tag $SHIRA_BUILD already exists" >&2
+        exit 1
+    fi
+
+    # Commit the allocated build number
+    git -C "$HERE" add VERSIONS
+    git -C "$HERE" commit -m "$BUILD_MESSAGE" -- VERSIONS
+
+    BUILD_COMMIT=$(git -C "$HERE" rev-parse HEAD)
+
+    # Build firmware
+    sh "$0" "$@"
+
+    # Tag only successful builds
+    git -C "$HERE" tag -a "$SHIRA_BUILD" "$BUILD_COMMIT" \
+        -m "$BUILD_MESSAGE"
+
+    echo "== successfully built ShiraOS $SHIRA_BUILD"
+    echo "== created Git tag $SHIRA_BUILD"
+
+    exit 0
+fi
+
 # toolchain related stuff
 EMEX64_ISA_LEVEL=${EMEX64_ISA_LEVEL:-22}
 ISA_PRE_DEPENDS="Pre-Depends: isa-v$EMEX64_ISA_LEVEL-support"
@@ -108,9 +194,9 @@ ID=shira
 HOME_URL="https://emexlabs.org/"
 EOF
 
-    printf '%s (%s) %s\n' \
-        "$DISPLAY" "$SHIRA_BUILD" '\r (\l)' \
-        > "$ROOT/usr/lib/issue"
+    printf '%s (%s) %s\n\n' \
+    "$DISPLAY" "$SHIRA_BUILD" '\r (\l)' \
+    > "$ROOT/usr/lib/issue"
 
     ln -sfn ../usr/lib/os-release "$ROOT/etc/os-release"
     ln -sfn ../usr/lib/issue "$ROOT/etc/issue"
