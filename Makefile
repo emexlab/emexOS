@@ -109,9 +109,9 @@ run-dfu-verbose: all $(NVRAM_TOOL)
 	sh ./bootd.sh
 
 run-quick: $(EMEX64VM) $(EDEVICERESTORE_TOOL)
-	./bootpublic.sh
+	./boot.sh public
 
-Build/Shira_Linux_1.0.0_1A1_Restore.epsw:
+Build/Shira_1.0.0_*_Restore.epsw:
 	linux/build.sh
 
 Build/irecovery/bin/irecovery:
@@ -129,13 +129,13 @@ run-recovery: all $(NVRAM_TOOL) Build/irecovery/bin/irecovery
 
 # linux
 
-run-dfu-linux-verbose: all $(NVRAM_TOOL) $(EDEVICERESTORE_TOOL) Build/Shira_Linux_1.0.0_1A1_Restore.epsw
+run-dfu-linux-verbose: all $(NVRAM_TOOL) $(EDEVICERESTORE_TOOL) Build/Shira_1.0.0_*_Restore.epsw
 	$(NVRAM_TOOL) -f "$(NVRAM)" boot-args=-v
-	sh ./bootl.sh
+	./boot.sh local
 
-run-dfu-linux: all $(NVRAM_TOOL) $(EDEVICERESTORE_TOOL) Build/Shira_Linux_1.0.0_1A1_Restore.epsw
+run-dfu-linux: all $(NVRAM_TOOL) $(EDEVICERESTORE_TOOL) Build/Shira_1.0.0_*_Restore.epsw
 	$(NVRAM_TOOL) -f "$(NVRAM)" boot-args=
-	sh ./bootl.sh
+	./boot.sh local
 
 clean:
 	rm -rf $(EBOOT_BUILD)
