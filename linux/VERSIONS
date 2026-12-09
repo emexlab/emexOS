@@ -1,6 +1,6 @@
 # the root of truth
 SHIRA_VERSION=1.0.0
-SHIRA_STAGE="Indev 4"
+SHIRA_STAGE="Indev 5"
 SHIRA_RELEASE_TYPE=Internal
 
 # Apple uses release trains (observed on ipsw.me on version increments)

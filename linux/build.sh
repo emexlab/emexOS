@@ -194,8 +194,8 @@ ID=shira
 HOME_URL="https://emexlabs.org/"
 EOF
 
-    printf '%s (%s) %s\n\n' \
-    "$DISPLAY" "$SHIRA_BUILD" '\r (\l)' \
+    printf '%s (%s) (%s) %s\n\n' \
+    "$DISPLAY" "$SHIRA_BUILD" "$SHIRA_RELEASE_TYPE" '\r (\l)' \
     > "$ROOT/usr/lib/issue"
 
     ln -sfn ../usr/lib/os-release "$ROOT/etc/os-release"
