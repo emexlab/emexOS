@@ -57,3 +57,6 @@ libplist
 libgeneral
 img4tool
 nano
+man-pages
+mandoc
+linux-libc-dev

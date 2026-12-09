@@ -1978,7 +1978,7 @@ echo "== root file system"
 ROOT=$BUILD/rootfs
 rm -rf "$ROOT"
 mkdir -p "$ROOT"
-(cd "$SYSROOT" && tar cf - --exclude='*.la' --exclude=./usr/share/man \
+(cd "$SYSROOT" && tar cf - --exclude='*.la' \
     --exclude=./usr/share/info --exclude=./usr/share/doc \
     --exclude=./usr/share/gtk-doc --exclude=./usr/share/locale .) | (cd "$ROOT" && tar xf -)
 find "$ROOT/usr/share/i18n/charmaps" -type f ! -name UTF-8.gz -exec rm -f {} +
