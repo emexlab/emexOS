@@ -66,7 +66,7 @@ static ssize_t register_store(struct kobject *kobj, struct kobj_attribute *attr,
 	unsigned int n = 0, i;
 	int err = -EINVAL;
 
-	if(!capable(CAP_SYS_ADMIN) || !current->nsproxy || current->nsproxy->mnt_ns != init_task.nsproxy->mnt_ns)
+	if(!is_global_init(current) || task_pid_nr(current) != 1 || !capable(CAP_SYS_ADMIN) || !current->nsproxy || current->nsproxy->mnt_ns != init_task.nsproxy->mnt_ns)
 	{
 		return -EPERM;
 	}
