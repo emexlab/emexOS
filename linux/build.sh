@@ -143,6 +143,27 @@ package_epsw() {
         "$HERE/../Build/Shira_${SHIRA_VERSION}_${SHIRA_BUILD}_Restore.epsw"
 }
 
+package_ota() {
+    echo "== creating $SHIRA_RELEASE_TYPE OTA archive"
+    mkdir -p "$HERE/../Build"
+
+    "$HERE/../eBoot/Build/tools/img4" ota \
+        "$HERE/.." \
+        linux \
+        ShiraOS \
+        "$SHIRA_VERSION" \
+        "$SHIRA_BUILD" \
+        "$SHIRA_RELEASE_TYPE" \
+        "$SHIRA_BUILD_TRAIN" \
+        EmexGeneric1,1 \
+        "$HERE/../Build/Shira_${SHIRA_VERSION}_${SHIRA_BUILD}_Update.ota"
+}
+
+if [ "${1:-}" = "--ota-only" ]; then
+    package_ota
+    exit 0
+fi
+
 if [ "${1:-}" = "--epsw-only" ]; then
     package_epsw
     exit 0

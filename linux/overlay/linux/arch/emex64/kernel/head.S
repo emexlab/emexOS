@@ -9,15 +9,19 @@
 #include <asm/pgtable-bits.h>
 #include <asm/thread_info.h>
 
-#define EARLY_PTES	(EARLY_MAP >> PAGE_SHIFT)
-#define EARLY_PMDS	(EARLY_PTES / 1024)
-#define EARLY_POOL_PAGES 128
-#define EARLY_INDEX_MASK 1023
-#define EARLY_PUD_SHIFT 33
-#define EARLY_PMD_SHIFT 23
-#define EARLY_PGD_SHIFT 43
-#define PTE_KERNEL	(_PAGE_PRESENT | _PAGE_ACCESSED | _PAGE_DIRTY | _PAGE_READ | _PAGE_WRITE | _PAGE_EXEC)
-#define PTE_MMIO	(_PAGE_PRESENT | _PAGE_ACCESSED | _PAGE_DIRTY | _PAGE_READ | _PAGE_WRITE | _PAGE_MMIO)
+#define EARLY_PTES						(EARLY_MAP >> PAGE_SHIFT)
+#define EARLY_PMDS						(EARLY_PTES / 1024)
+#define EARLY_POOL_PAGES				128
+#define EARLY_INDEX_MASK				1023
+#define EARLY_PUD_SHIFT					33
+#define EARLY_PMD_SHIFT					23
+#define EARLY_PGD_SHIFT					43
+#define PTE_KERNEL						(_PAGE_PRESENT | _PAGE_ACCESSED | _PAGE_DIRTY | _PAGE_READ | _PAGE_WRITE | _PAGE_EXEC)
+#define PTE_MMIO						(_PAGE_PRESENT | _PAGE_ACCESSED | _PAGE_DIRTY | _PAGE_READ | _PAGE_WRITE | _PAGE_MMIO)
+
+#define EMEX64_PAGE_SIZE				0x2000UL
+#define EMEX64_MMIO_BASE				0x0020000000000000UL
+#define NVRAM_REG_AP_NONCE_GENERATOR	(EMEX64_MMIO_BASE + EMEX64_PAGE_SIZE * 11) + 0x10050
 
 .macro call_setup_traps
 	mov r1, 0
@@ -29,6 +33,9 @@
 .endm
 	__HEAD
 ENTRY(_start)
+	/* rotate ApNonce generator value (on r3, r1 and r2 are the header) */
+	rdrnd r3
+	stq NVRAM_REG_AP_NONCE_GENERATOR, r3
 
 	/* copy optional eBoot handoff before clobbering r1 */
 	bz r1, .Leboot_info_done@pcrel
