@@ -619,7 +619,7 @@ build_ramdisk() {
     [ -f "$BUILD/linux/vmlinux" ] || { echo "error: missing vmlinux; run a full build first" >&2; exit 1; }
 
     rm -rf "$RAMDISK"
-    mkdir -p "$RAMDISK/usr/bin" "$RAMDISK/usr/sbin" "$RAMDISK/usr/lib"
+    mkdir -p "$RAMDISK/sbin" "$RAMDISK/usr/bin" "$RAMDISK/usr/sbin" "$RAMDISK/usr/lib"
 
     echo "== building restored"
 
@@ -628,12 +628,12 @@ build_ramdisk() {
         -O2 -Wall -Wextra -pthread \
         -I "$HERE/../eBoot/include" \
         -I "$HERE/overlay/linux/include/uapi" \
-        "$HERE/restored/main.c" \
-        "$HERE/restored/restore_img4.c" \
+        "$HERE/local/restored/main.c" \
+        "$HERE/local/restored/restore_img4.c" \
         "$HERE/../eBoot/src/loader/der.c" \
-        -o "$RAMDISK/usr/bin/restored" -lcrypto
+        -o "$RAMDISK/sbin/restored" -lcrypto
 
-    chmod 755 "$RAMDISK/usr/bin/restored"
+    chmod 755 "$RAMDISK/sbin/restored"
 
     awk -F '\t' '
         NR == FNR {
@@ -783,7 +783,7 @@ mount -t functionfs restore /run/restore-usb ||
 
 log "starting restored"
 
-/usr/bin/restored ||
+/sbin/restored ||
     fatal "restored terminated"
 EOF
 
