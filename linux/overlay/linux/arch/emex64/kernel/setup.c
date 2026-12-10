@@ -458,29 +458,6 @@ static DEFINE_RAW_SPINLOCK(eboot_screen_lock);
 static bool restore_ui_active;
 static bool restore_ui_requested;
 static unsigned int restore_ui_scale = 1;
-static bool restore_macos_reference;
-
-static int __init restore_style_param(char *arg)
-{
-    if(!arg)
-    {
-        return -EINVAL;
-    }
-    if(!strcmp(arg, "macos"))
-    {
-        restore_macos_reference = true;
-    }
-    else if(!strcmp(arg, "recovery"))
-    {
-        restore_macos_reference = false;
-    }
-    else
-    {
-        return -EINVAL;
-    }
-    return 0;
-}
-early_param("restore_style", restore_style_param);
 
 static int __init restore_scale_param(char *arg)
 {
@@ -522,12 +499,12 @@ static bool eboot_colors_ready;
 
 static unsigned int restore_track_luma(void)
 {
-    return restore_macos_reference ? 38U : RESTORE_TRACK_LUMA;
+    return 38U;
 }
 
 static unsigned int restore_fill_luma(void)
 {
-    return restore_macos_reference ? 204U : 255U;
+    return 204U;
 }
 
 static u8 restore_gray_index[RESTORE_GRAY_LEVELS];
@@ -1349,18 +1326,15 @@ static ssize_t restore_progress_write(struct file *file, const char __user *buf,
 
         x0 = (w - bw) / 2;
         y0 = bottom + 1 + logo_h / 2;
-        if(restore_macos_reference)
-        {
-            unsigned long center = (94 * h) / 100;
-            unsigned long offset = 34 * restore_ui_scale + bh / 2;
+        unsigned long center = (94 * h) / 100;
+        unsigned long offset = 34 * restore_ui_scale + bh / 2;
 
-            if(center < offset)
-            {
-                raw_spin_unlock_irqrestore(&eboot_screen_lock, flags);
-                return -ENOSPC;
-            }
-            y0 = center - offset;
+        if(center < offset)
+        {
+            raw_spin_unlock_irqrestore(&eboot_screen_lock, flags);
+            return -ENOSPC;
         }
+        y0 = center - offset;
         if(bw < 16 || y0 >= h || bh > h - y0)
         {
             raw_spin_unlock_irqrestore(&eboot_screen_lock, flags);

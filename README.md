@@ -146,4 +146,4 @@ See `LICENSE` for the full license terms.
 - [ ] extend `patchlogo.sh` for the lols
 - [ ] allow changing `boot-args`, by just blocking boot arguments that change what gets mounted as what (aka keeping SSV enforcement, enforcing SSV lol)
 - [x] rewrite `/init` in pure C
-- [ ] only let the init process(so PID 1) register firmlinks
+- [x] only let the init process(so PID 1) register firmlinks
