@@ -38,6 +38,7 @@
 #include <asm/sections.h>
 #include <asm/setup.h>
 #include <asm/pgtable.h>
+#include <linux/math.h>
 
 struct e64_boot_info emex64_boot_info __section(".data") = { 0 };
 struct eboot_info emex64_eboot_info __section(".data") = { 0 };
@@ -1080,6 +1081,14 @@ static int __init eboot_palette_init(void)
         for(unsigned int i = 1; i + 1 < restore_gray_count; i++)
         {
             unsigned int v = (i * 255 + (restore_gray_count - 1) / 2) / (restore_gray_count - 1);
+            if(i == 1)
+            {
+                v = restore_track_luma();
+            }
+            else if(i == restore_gray_count - 2)
+            {
+                v = restore_fill_luma();
+            }
             unsigned int index = restore_gray_index[i];
             emex64_write(gpu + EBOOT_GPU_PALETTE + index * 8, v * 0x010101U);
             eboot_color_pixel[index] = true;
@@ -1093,6 +1102,14 @@ static int __init eboot_palette_init(void)
             for(unsigned int i = 0; i < restore_gray_count; i++)
             {
                 unsigned int shade = (i * 255 + (restore_gray_count - 1) / 2) / (restore_gray_count - 1);
+                if(i == 1)
+                {
+                    shade = restore_track_luma();
+                }
+                else if(i == restore_gray_count - 2)
+                {
+                    shade = restore_fill_luma();
+                }
                 delta = v > shade ? v - shade : shade - v;
                 if(delta < best)
                 {
@@ -1119,9 +1136,26 @@ static bool restore_capsule_contains(long x, long y, long width, long height)
         return false;
     }
 
-    r = min(width, height) / 2;
+    r = height / 2;
     cy = height / 2;
-    cx = clamp(x, r, width - r);
+    cx = clamp(x, r, max(r, width - r));
+    dx = x - cx;
+    dy = y - cy;
+    return dx * dx + dy * dy <= r * r;
+}
+
+static bool restore_fill_contains(long x, long y, long fill_width, long height)
+{
+    long r, cx, cy, dx, dy;
+
+    if(fill_width <= 0 || x < 0 || x >= fill_width || y < 0 || y >= height)
+    {
+        return false;
+    }
+
+    r = height / 2;
+    cy = height / 2;
+    cx = fill_width < height ? fill_width - r : clamp(x, r, fill_width - r);
     dx = x - cx;
     dy = y - cy;
     return dx * dx + dy * dy <= r * r;
@@ -1131,17 +1165,21 @@ static u8 restore_capsule_pixel(unsigned long x, unsigned long y, long track_wid
 {
     long px = x * 256, py = y * 256;
     long radius = height / 2;
+    unsigned int track_luma = restore_track_luma();
+    unsigned int fill_luma = restore_fill_luma();
+    unsigned int track_sq = track_luma * track_luma;
+    unsigned int fill_sq = fill_luma * fill_luma;
     unsigned int sum = 0;
 
     if(px >= radius && px + 256 <= track_width - radius)
     {
         if(fill_width >= height && px + 256 <= fill_width - radius)
         {
-            return restore_luma_index[restore_fill_luma()];
+            return restore_luma_index[fill_luma];
         }
         if(px >= fill_width)
         {
-            return restore_luma_index[restore_track_luma()];
+            return restore_luma_index[track_luma];
         }
     }
 
@@ -1156,17 +1194,17 @@ static u8 restore_capsule_pixel(unsigned long x, unsigned long y, long track_wid
             {
                 continue;
             }
-            if(restore_capsule_contains(sample_x, sample_y, fill_width, height))
+            if(restore_fill_contains(sample_x, sample_y, fill_width, height))
             {
-                sum += restore_fill_luma();
+                sum += fill_sq;
             }
             else
             {
-                sum += restore_track_luma();
+                sum += track_sq;
             }
         }
     }
-    return restore_luma_index[(sum + 32) / 64];
+    return restore_luma_index[int_sqrt((sum + 32) / 64)];
 }
 
 #define RESTORE_FRAME_MS    16U
@@ -1263,7 +1301,6 @@ static ssize_t restore_progress_write(struct file *file, const char __user *buf,
     u32 progress;
     unsigned long flags, w, h, x0, y0, bw, bh;
     unsigned long left, right, top, bottom;
-    unsigned long logo_h;
     long target;
 
     if(len != sizeof(progress))
@@ -1314,8 +1351,6 @@ static ssize_t restore_progress_write(struct file *file, const char __user *buf,
             return -ENODEV;
         }
 
-        logo_h = bottom - top + 1;
-
         bw = RESTORE_BAR_WIDTH * restore_ui_scale;
         bh = RESTORE_BAR_HEIGHT * restore_ui_scale;
         if(bw > w)
@@ -1325,7 +1360,6 @@ static ssize_t restore_progress_write(struct file *file, const char __user *buf,
         }
 
         x0 = (w - bw) / 2;
-        y0 = bottom + 1 + logo_h / 2;
         unsigned long center = (94 * h) / 100;
         unsigned long offset = 34 * restore_ui_scale + bh / 2;
 
