@@ -396,6 +396,12 @@ PY_SYSTEM
     mkdir -p "$stage/etc"
     chmod 755 "$stage/etc"
 
+    "$GCC_PREFIX/bin/emex64e-linux-gnu-gcc" \
+        --sysroot="$BUILD/sysroot" \
+        -O2 -Wall -Wextra \
+        "$HERE/local/init/main.c" \
+        -o "$stage/init" -lcrypto
+
     echo '== creating SSV image'
     mke2fs -q -F -t ext4 -b 4096 -L System -m 0 -E root_owner=0:0 -d "$stage" "$image" 524288
     

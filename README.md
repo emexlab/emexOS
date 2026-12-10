@@ -145,5 +145,5 @@ See `LICENSE` for the full license terms.
 - [ ] merge `bootd.sh` and `bootr.sh` into `boot.sh`
 - [ ] extend `patchlogo.sh` for the lols
 - [ ] allow changing `boot-args`, by just blocking boot arguments that change what gets mounted as what (aka keeping SSV enforcement, enforcing SSV lol)
-- [ ] rewrite `/init` in pure C
+- [x] rewrite `/init` in pure C
 - [ ] only let the init process(so PID 1) register firmlinks
