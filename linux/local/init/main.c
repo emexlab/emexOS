@@ -35,10 +35,25 @@
 #include <fcntl.h>
 #include <unistd.h>
 
-#define DATA_MOUNT_PATH "/private/data"
-#define FIRMLINKS_PATH  "/usr/share/firmlinks"
-#define REGISTER_PATH   "/sys/fs/firmlinks/register"
-#define REGISTER_MAX    4096
+#define DATA_MOUNT_PATH         "/private/data"
+#define FIRMLINKS_PATH          "/usr/share/firmlinks"
+#define REGISTER_PATH           "/sys/fs/firmlinks/register"
+#define REGISTER_MAX            4096
+
+/*
+ * the only process which can register new
+ * firmlinks is the init process so this is
+ * a safe compatibility switch fro now.
+ *
+ * the reason bind mounts are currently used is
+ * simple, it is because kernel level firmlink
+ * support currently breaks rebooting linux.
+ *
+ * It also adds many more issues across namespaces.
+ */
+#ifndef DO_FIRMLINK_EMULATION
+#define DO_FIRMLINK_EMULATION   1
+#endif
 
 __attribute__((noreturn, format(printf, 1, 2)))
 static void fatal(const char *fmt, ...)
@@ -80,7 +95,7 @@ static bool is_mounted(const char *target)
     return found;
 }
 
-void verify_firmlinks(void)
+void apply_firmlinks(void)
 {
     FILE *fp = fopen(FIRMLINKS_PATH, "re");
     if(!fp)
@@ -164,6 +179,15 @@ void verify_firmlinks(void)
             fclose(fp);
             fatal("Missing Data directory: %s", full_target);
         }
+
+#if DO_FIRMLINK_EMULATION
+        if(mount(full_target, source, NULL, MS_BIND, NULL) < 0)
+        {
+            int err = errno;
+            fclose(fp);
+            fatal("Failed to bind mount %s -> %s: %s", full_target, source, strerror(err));
+        }
+#endif /* DO_FIRMLINK_EMULATION */
     }
 
     if(ferror(fp))
@@ -176,6 +200,7 @@ void verify_firmlinks(void)
     fclose(fp);
 }
 
+#if !DO_FIRMLINK_EMULATION
 void register_firmlinks(void)
 {
     char buf[REGISTER_MAX];
@@ -262,6 +287,7 @@ void register_firmlinks(void)
         fatal("Firmlink registration failed: short write (%zd/%zu bytes)", written, total);
     }
 }
+#endif /* !DO_FIRMLINK_EMULATION */
 
 int main(int, char **argv, char **envp)
 {
@@ -288,8 +314,10 @@ int main(int, char **argv, char **envp)
     }
 
     /* verifying & registering firmlinks */
-    verify_firmlinks();
+    apply_firmlinks();
+#if !DO_FIRMLINK_EMULATION
     register_firmlinks();
+#endif /* !DO_FIRMLINK_EMULATION */
 
     /* handoff control to systemd */
     execve("/usr/lib/systemd/systemd", argv, envp);
