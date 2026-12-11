@@ -231,7 +231,7 @@ EOF
     ln -sfn ../usr/lib/issue "$ROOT/etc/issue"
 )
 
-build_system() (
+build_system() {
     set -eu
     ROOT=$BUILD/rootfs
     PLD_OUT=$HERE/Build
@@ -432,6 +432,7 @@ PY_SYSTEM
 
     MINIZIP="$HERE/src/zlib/contrib/minizip"
 
+    echo '== building softwareupdated'
     "$GCC_PREFIX/bin/emex64e-linux-gnu-gcc" \
         --sysroot="$BUILD/sysroot" \
         -O2 -Wall -Wextra \
@@ -441,6 +442,14 @@ PY_SYSTEM
         "$MINIZIP/ioapi.c" \
         -o "$stage/usr/bin/softwareupdated" \
         -lz -lplist-2.0 -lcurl -lcrypto
+
+    echo '== building nvram'
+    "$GCC_PREFIX/bin/emex64e-linux-gnu-gcc" \
+        --sysroot="$BUILD/sysroot" \
+        -O2 -Wall -Wextra \
+        "$HERE/local/nvram/main.c" \
+        "$HERE/local/nvram/nvram.c" \
+        -o "$stage/sbin/nvram"
 
     echo '== creating SSV image'
     mke2fs -q -F -t ext4 -b 4096 -L System -m 0 -E root_owner=0:0 -d "$stage" "$image" 524288
@@ -518,7 +527,7 @@ PY_SYSTEM
         cp "$EBOOT/im4p/$name.im4p" \
         "$PLD_OUT/im4p/$name.im4p"
 done
-)
+}
 
 apply() {
     dir=$1 patch=$2
@@ -534,7 +543,7 @@ apply() {
     fi
 }
 
-kmake() (
+kmake() {
     unset PKG_CONFIG_SYSROOT_DIR
     unset PKG_CONFIG_LIBDIR
     unset PKG_CONFIG_PATH
@@ -555,7 +564,7 @@ kmake() (
         LDFLAGS_vmlinux="-pie --no-dynamic-linker -z notext" \
         EXTRAVERSION="${LINUX_LOCALVERSION:-}" \
         LOCALVERSION= "$@"
-)
+}
 
 configure_recovery_kernel() {
     VTKEYMAP=$SRC/linux/drivers/tty/vt/defkeymap.c_shipped
