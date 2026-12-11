@@ -92,7 +92,6 @@ static int emex64_get_bootnonce(struct emex64_apnonce *nonce)
         }
     }
 
-out:
     iounmap(regs);
     return 0;
 }
