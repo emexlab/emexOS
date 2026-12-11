@@ -1,0 +1,24 @@
+version=2024.08.06
+needs="glibc"
+
+fetch() {
+    [ -f "$SRC/xxd/src/xxd.c" ]
+}
+
+build() {
+    mkdir -p "$BUILD/xxd"
+
+    "$CC" --sysroot="$SYSROOT" \
+        -O2 -DUNIX \
+        "$SRC/xxd/src/xxd.c" \
+        -o "$BUILD/xxd/xxd"
+
+    stage xxd
+
+    mkdir -p "$STAGE/usr/bin"
+
+    install -m 755 "$BUILD/xxd/xxd" \
+        "$STAGE/usr/bin/xxd"
+
+    unstage xxd
+}
