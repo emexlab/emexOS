@@ -595,8 +595,7 @@ static int __init emex64_img4_init(void)
         ret = misc_register(&install_misc);
         if(ret)
         {
-            misc_deregister(&boot_misc);
-            return ret;
+            goto deregister_boot;
         }
     }
 
@@ -605,12 +604,7 @@ static int __init emex64_img4_init(void)
     ret = misc_register(&ecid_misc);
     if(ret)
     {
-        misc_deregister(&boot_misc);
-        if(flags & EBOOT_IM4M_INSTALL)
-        {
-            misc_deregister(&install_misc);
-        }
-        return ret;
+        goto deregister_install;
     }
 
     pr_info("emex64-img4: authenticated boot manifest handoff available\n");
@@ -618,58 +612,45 @@ static int __init emex64_img4_init(void)
     ret = misc_register(&apnonce_misc);
     if(ret)
     {
-        misc_deregister(&boot_misc);
-        if(flags & EBOOT_IM4M_INSTALL)
-        {
-            misc_deregister(&install_misc);
-        }
-        misc_deregister(&ecid_misc);
-        return ret;
+        goto deregister_ecid;
     }
 
     ret = misc_register(&apngen_misc);
     if(ret)
     {
-        misc_deregister(&boot_misc);
-        if(flags & EBOOT_IM4M_INSTALL)
-        {
-            misc_deregister(&install_misc);
-        }
-        misc_deregister(&ecid_misc);
-        misc_deregister(&apnonce_misc);
-        return ret;
+        goto deregister_apnonce;
     }
 
     ret = misc_register(&nvram_misc);
     if(ret)
     {
-        misc_deregister(&apngen_misc);
-        misc_deregister(&apnonce_misc);
-        misc_deregister(&ecid_misc);
-        if(flags & EBOOT_IM4M_INSTALL)
-        {
-            misc_deregister(&install_misc);
-        }
-        misc_deregister(&boot_misc);
-        return ret;
+        goto deregister_apngen;
     }
 
     ret = misc_register(&bootnonce_misc);
     if(ret)
     {
-        misc_deregister(&nvram_misc);
-        misc_deregister(&apngen_misc);
-        misc_deregister(&apnonce_misc);
-        misc_deregister(&ecid_misc);
-        if(flags & EBOOT_IM4M_INSTALL)
-        {
-            misc_deregister(&install_misc);
-        }
-        misc_deregister(&boot_misc);
-        return ret;
+        goto deregister_nvram;
     }
 
-    return 0;
+    return ret;
+
+deregister_nvram:
+    misc_deregister(&nvram_misc);
+deregister_apngen:
+    misc_deregister(&apngen_misc);
+deregister_apnonce:
+    misc_deregister(&apnonce_misc);
+deregister_ecid:
+    misc_deregister(&ecid_misc);
+deregister_install:
+    if(flags & EBOOT_IM4M_INSTALL)
+    {
+        misc_deregister(&install_misc);
+    }
+deregister_boot:
+    misc_deregister(&boot_misc);
+    return ret;
 }
 
 late_initcall(emex64_img4_init);
