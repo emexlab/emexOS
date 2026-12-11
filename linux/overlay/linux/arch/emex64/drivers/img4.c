@@ -75,6 +75,28 @@ out:
     return ret;
 }
 
+static int emex64_get_bootnonce(struct emex64_apnonce *nonce)
+{
+    void __iomem *regs = ioremap(NVRAM_PHYS + NVRAM_REG_BOOT_NONCE, NVRAM_NONCE_BYTES);
+    if(!regs)
+    {
+        return -ENOMEM;
+    }
+
+    for(int i = 0; i < NVRAM_NONCE_BYTES; i += 8)
+    {
+        u64 value = readq(regs + i);
+        for(int j = 0; j < 8; j++)
+        {
+            nonce->bytes[i + j] = (u8)(value >> (8 * j));
+        }
+    }
+
+out:
+    iounmap(regs);
+    return 0;
+}
+
 static ssize_t apnonce_read(struct file *file,
                             char __user *buf,
                             size_t count,
@@ -89,9 +111,22 @@ static ssize_t apnonce_read(struct file *file,
         return ret;
     }
 
-    return simple_read_from_buffer(buf, count, pos,
-                                   nonce.bytes,
-                                   sizeof(nonce.bytes));
+    return simple_read_from_buffer(buf, count, pos, nonce.bytes, sizeof(nonce.bytes));
+}
+
+static ssize_t bootnonce_read(struct file *file,
+                              char __user *buf,
+                              size_t count,
+                              loff_t *pos)
+{
+    struct emex64_apnonce nonce;
+    int ret = emex64_get_bootnonce(&nonce);
+    if(ret)
+    {
+        return ret;
+    }
+
+    return simple_read_from_buffer(buf, count, pos, nonce.bytes, sizeof(nonce.bytes));
 }
 
 static long apnonce_ioctl(struct file *file,
@@ -274,6 +309,12 @@ static const struct file_operations apnonce_fops = {
     .unlocked_ioctl = apnonce_ioctl,
 };
 
+static const struct file_operations bootnonce_fops = {
+    .owner = THIS_MODULE,
+    .read = bootnonce_read,
+    .unlocked_ioctl = img4_ioctl,
+};
+
 static const struct file_operations apngen_fops = {
     .owner = THIS_MODULE,
     .read = apngen_read,
@@ -283,6 +324,13 @@ static struct miscdevice apnonce_misc = {
     .minor = MISC_DYNAMIC_MINOR,
     .name = "apnonce",
     .fops = &apnonce_fops,
+    .mode = 0400,
+};
+
+static struct miscdevice bootnonce_misc = {
+    .minor = MISC_DYNAMIC_MINOR,
+    .name = "bootnonce",
+    .fops = &bootnonce_fops,
     .mode = 0400,
 };
 
@@ -595,6 +643,21 @@ static int __init emex64_img4_init(void)
     ret = misc_register(&nvram_misc);
     if(ret)
     {
+        misc_deregister(&apngen_misc);
+        misc_deregister(&apnonce_misc);
+        misc_deregister(&ecid_misc);
+        if(flags & EBOOT_IM4M_INSTALL)
+        {
+            misc_deregister(&install_misc);
+        }
+        misc_deregister(&boot_misc);
+        return ret;
+    }
+
+    ret = misc_register(&bootnonce_misc);
+    if(ret)
+    {
+        misc_deregister(&nvram_misc);
         misc_deregister(&apngen_misc);
         misc_deregister(&apnonce_misc);
         misc_deregister(&ecid_misc);
