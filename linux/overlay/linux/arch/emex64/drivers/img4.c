@@ -9,11 +9,14 @@
 #include <linux/io.h>
 #include <linux/capability.h>
 #include <linux/mutex.h>
+#include <linux/slab.h>
 #include <uapi/linux/emex64_img4.h>
 #include <asm/ebootinfo.h>
 #include <asm/emex64.h>
 
 #define NVRAM_PHYS                   (EMEX64_MMIO_PHYS + 11 * EMEX64_MMIO_PAGE)
+
+#define NVRAM_BYTES                  0x10000
 
 #define NVRAM_REG_NONCE_CTRL         0x10008
 #define NVRAM_REG_AP_NONCE           0x10010
@@ -162,26 +165,26 @@ static int emex64_commit_boot_nonce(void)
 
 static ssize_t boot_read(struct file *file, char __user *buf, size_t count, loff_t *pos)
 {
-	return simple_read_from_buffer(buf, count, pos, boot_digest, sizeof(boot_digest));
+    return simple_read_from_buffer(buf, count, pos, boot_digest, sizeof(boot_digest));
 }
 
 static ssize_t install_read(struct file *file, char __user *buf, size_t count, loff_t *pos)
 {
-	return simple_read_from_buffer(buf, count, pos, install_digest, sizeof(install_digest));
+    return simple_read_from_buffer(buf, count, pos, install_digest, sizeof(install_digest));
 }
 
 static ssize_t ecid_read(struct file *file, char __user *buf, size_t count, loff_t *pos)
 {
-	return simple_read_from_buffer(buf, count, pos, &ecid, sizeof(ecid));
+    return simple_read_from_buffer(buf, count, pos, &ecid, sizeof(ecid));
 }
 
 static long img4_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 {
-	if(cmd != EMEX64_IM4M_GET_DEVICE)
-	{
-		return -ENOTTY;
-	}
-	return copy_to_user((void __user *)arg, &img4_device, sizeof(img4_device)) ? -EFAULT : 0;
+    if(cmd != EMEX64_IM4M_GET_DEVICE)
+    {
+        return -ENOTTY;
+    }
+    return copy_to_user((void __user *)arg, &img4_device, sizeof(img4_device)) ? -EFAULT : 0;
 }
 
 static long install_ioctl(struct file *file,
@@ -200,7 +203,7 @@ static long install_ioctl(struct file *file,
 
     mutex_lock(&nonce_commit_lock);
 
-	int ret;
+    int ret;
     if(nonce_committed)
     {
         ret = -EALREADY;
@@ -220,21 +223,21 @@ out:
 }
 
 static const struct file_operations boot_fops = {
-	.owner = THIS_MODULE,
-	.read = boot_read,
-	.unlocked_ioctl = img4_ioctl,
+    .owner = THIS_MODULE,
+    .read = boot_read,
+    .unlocked_ioctl = img4_ioctl,
 };
 
 static const struct file_operations install_fops = {
-	.owner = THIS_MODULE,
-	.read = install_read,
-	.unlocked_ioctl = install_ioctl,
+    .owner = THIS_MODULE,
+    .read = install_read,
+    .unlocked_ioctl = install_ioctl,
 };
 
 static const struct file_operations ecid_fops = {
-	.owner = THIS_MODULE,
-	.read = ecid_read,
-	.unlocked_ioctl = img4_ioctl,
+    .owner = THIS_MODULE,
+    .read = ecid_read,
+    .unlocked_ioctl = img4_ioctl,
 };
 
 /*
@@ -245,24 +248,24 @@ static const struct file_operations ecid_fops = {
  * read these kind of informations.
  */
 static struct miscdevice boot_misc = {
-	.minor = MISC_DYNAMIC_MINOR,
-	.name = "im4m",
-	.fops = &boot_fops,
-	.mode = 0400,
+    .minor = MISC_DYNAMIC_MINOR,
+    .name = "im4m",
+    .fops = &boot_fops,
+    .mode = 0400,
 };
 
 static struct miscdevice install_misc = {
-	.minor = MISC_DYNAMIC_MINOR,
-	.name = "install-im4m",
-	.fops = &install_fops,
-	.mode = 0400,
+    .minor = MISC_DYNAMIC_MINOR,
+    .name = "install-im4m",
+    .fops = &install_fops,
+    .mode = 0400,
 };
 
 static struct miscdevice ecid_misc = {
-	.minor = MISC_DYNAMIC_MINOR,
-	.name = "ecid",
-	.fops = &ecid_fops,
-	.mode = 0400,
+    .minor = MISC_DYNAMIC_MINOR,
+    .name = "ecid",
+    .fops = &ecid_fops,
+    .mode = 0400,
 };
 
 static const struct file_operations apnonce_fops = {
@@ -290,101 +293,320 @@ static struct miscdevice apngen_misc = {
     .mode = 0400,
 };
 
+static DEFINE_MUTEX(nvram_lock);
+
+static loff_t nvram_llseek(struct file *file, loff_t offset, int whence)
+{
+    return fixed_size_llseek(file, offset, whence, NVRAM_BYTES);
+}
+
+static ssize_t nvram_read(struct file *file, char __user *buf,
+                          size_t count, loff_t *pos)
+{
+    void __iomem *regs;
+    u8 *data;
+    size_t done = 0;
+    ssize_t ret;
+
+    if(!capable(CAP_SYS_RAWIO))
+    {
+        return -EPERM;
+    }
+
+    if(*pos < 0 || *pos > NVRAM_BYTES)
+    {
+        return -EINVAL;
+    }
+
+    if(count > NVRAM_BYTES - (size_t)*pos)
+    {
+        count = NVRAM_BYTES - (size_t)*pos;
+    }
+
+    if(!count)
+    {
+        return 0;
+    }
+
+    data = kmalloc(count, GFP_KERNEL);
+    if(!data)
+    {
+        return -ENOMEM;
+    }
+
+    regs = ioremap(NVRAM_PHYS, NVRAM_BYTES);
+    if(!regs)
+    {
+        kfree(data);
+        return -ENOMEM;
+    }
+
+    mutex_lock(&nvram_lock);
+
+    while(done < count)
+    {
+        size_t offset = (size_t)*pos + done;
+        size_t aligned = offset & ~(size_t)7;
+        size_t skip = offset & 7;
+        size_t n = count - done;
+        u64 word = readq(regs + aligned);
+        size_t j;
+
+        if(n > 8 - skip)
+        {
+            n = 8 - skip;
+        }
+
+        for(j = 0; j < n; j++)
+        {
+            data[done + j] = (u8)(word >> (8 * (skip + j)));
+        }
+
+        done += n;
+    }
+
+    mutex_unlock(&nvram_lock);
+    iounmap(regs);
+
+    if(copy_to_user(buf, data, count))
+    {
+        ret = -EFAULT;
+    }
+    else
+    {
+        *pos += count;
+        ret = count;
+    }
+
+    kfree(data);
+    return ret;
+}
+
+static ssize_t nvram_write(struct file *file, const char __user *buf,
+                           size_t count, loff_t *pos)
+{
+    void __iomem *regs;
+    u8 *data;
+    size_t done = 0;
+    ssize_t ret;
+
+    if(!capable(CAP_SYS_RAWIO))
+    {
+        return -EPERM;
+    }
+
+    if(*pos < 0 || *pos > NVRAM_BYTES)
+    {
+        return -EINVAL;
+    }
+
+    if(!count)
+    {
+        return 0;
+    }
+
+    /* Reject the entire request rather than writing past the boundary. */
+    if(count > NVRAM_BYTES - (size_t)*pos)
+    {
+        return -ENOSPC;
+    }
+
+    /* Copy all userspace bytes before changing persistent storage. */
+    data = memdup_user(buf, count);
+    if(IS_ERR(data))
+    {
+        return PTR_ERR(data);
+    }
+
+    regs = ioremap(NVRAM_PHYS, NVRAM_BYTES);
+    if(!regs)
+    {
+        kfree(data);
+        return -ENOMEM;
+    }
+
+    mutex_lock(&nvram_lock);
+    ret = -EIO;
+
+    while(done < count)
+    {
+        size_t offset = (size_t)*pos + done;
+        size_t aligned = offset & ~(size_t)7;
+        size_t skip = offset & 7;
+        size_t n = count - done;
+        u64 old = readq(regs + aligned);
+        u64 word = old;
+        size_t j;
+
+        if(n > 8 - skip)
+        {
+            n = 8 - skip;
+        }
+
+        /* Preserve neighboring bytes for unaligned writes. */
+        for(j = 0; j < n; j++)
+        {
+            unsigned int shift = 8 * (skip + j);
+
+            word &= ~(0xffULL << shift);
+            word |= (u64)data[done + j] << shift;
+        }
+
+        if(word != old)
+        {
+            writeq(word, regs + aligned);
+
+            if(readq(regs + aligned) != word)
+            {
+                goto out;
+            }
+        }
+
+        done += n;
+    }
+
+    *pos += count;
+    ret = count;
+
+out:
+    mutex_unlock(&nvram_lock);
+    iounmap(regs);
+    kfree(data);
+    return ret;
+}
+
+static const struct file_operations nvram_fops = {
+    .owner = THIS_MODULE,
+    .read = nvram_read,
+    .write = nvram_write,
+    .llseek = nvram_llseek,
+};
+
+static struct miscdevice nvram_misc = {
+    .minor = MISC_DYNAMIC_MINOR,
+    .name = "nvram",
+    .fops = &nvram_fops,
+    .mode = 0600,
+};
+
 static int __init emex64_img4_init(void)
 {
-	const struct eboot_info *ei = &emex64_eboot_info;
-	u64 flags;
-	int ret;
+    const struct eboot_info *ei = &emex64_eboot_info;
+    u64 flags;
+    int ret;
 
-	if(ei->magic != EBOOT_INFO_MAGIC || ei->version < 2)
-	{
-		return 0;
-	}
+    if(ei->magic != EBOOT_INFO_MAGIC || ei->version < 2)
+    {
+        return 0;
+    }
 
-	flags = ei->im4m_flags;
-	install_environment = !!(flags & EBOOT_IM4M_INSTALL);
+    flags = ei->im4m_flags;
+    install_environment = !!(flags & EBOOT_IM4M_INSTALL);
 
-	if(!(flags & EBOOT_IM4M_CURRENT))
-	{
-		return 0;
-	}
+    if(!(flags & EBOOT_IM4M_CURRENT))
+    {
+        return 0;
+    }
 
-	memcpy(boot_digest, ei->im4m_digest, sizeof(boot_digest));
+    memcpy(boot_digest, ei->im4m_digest, sizeof(boot_digest));
 
-	if(!memchr_inv(boot_digest, 0, sizeof(boot_digest)))
-	{
-		return -EINVAL;
-	}
+    if(!memchr_inv(boot_digest, 0, sizeof(boot_digest)))
+    {
+        return -EINVAL;
+    }
 
-	img4_device.ecid = ei->img4_ecid;
-	img4_device.epoch = ei->img4_epoch;
-	img4_device.chip = ei->img4_chip;
-	img4_device.board = ei->img4_board;
+    img4_device.ecid = ei->img4_ecid;
+    img4_device.epoch = ei->img4_epoch;
+    img4_device.chip = ei->img4_chip;
+    img4_device.board = ei->img4_board;
 
-	memcpy(img4_device.nonce_hash, ei->img4_nonce_hash, sizeof(img4_device.nonce_hash));
+    memcpy(img4_device.nonce_hash, ei->img4_nonce_hash, sizeof(img4_device.nonce_hash));
 
-	if(!img4_device.ecid)
-	{
-		return -EINVAL;
-	}
+    if(!img4_device.ecid)
+    {
+        return -EINVAL;
+    }
 
-	if(flags & EBOOT_IM4M_INSTALL)
-	{
-		memcpy(install_digest, ei->install_im4m_digest, sizeof(install_digest));
-		if(!memchr_inv(install_digest, 0, sizeof(install_digest)))
-		{
-			return -EINVAL;
-		}
-	}
+    if(flags & EBOOT_IM4M_INSTALL)
+    {
+        memcpy(install_digest, ei->install_im4m_digest, sizeof(install_digest));
+        if(!memchr_inv(install_digest, 0, sizeof(install_digest)))
+        {
+            return -EINVAL;
+        }
+    }
 
-	ret = misc_register(&boot_misc);
-	if(ret)
-	{
-		return ret;
-	}
+    ret = misc_register(&boot_misc);
+    if(ret)
+    {
+        return ret;
+    }
 
-	if(flags & EBOOT_IM4M_INSTALL)
-	{
-		ret = misc_register(&install_misc);
-		if(ret)
-		{
-			misc_deregister(&boot_misc);
-			return ret;
-		}
-	}
+    if(flags & EBOOT_IM4M_INSTALL)
+    {
+        ret = misc_register(&install_misc);
+        if(ret)
+        {
+            misc_deregister(&boot_misc);
+            return ret;
+        }
+    }
 
-	ecid = img4_device.ecid;
+    ecid = img4_device.ecid;
 
-	ret = misc_register(&ecid_misc);
-	if(ret)
-	{
-		misc_deregister(&boot_misc);
-		misc_deregister(&install_misc);
-		return ret;
-	}
+    ret = misc_register(&ecid_misc);
+    if(ret)
+    {
+        misc_deregister(&boot_misc);
+        if(flags & EBOOT_IM4M_INSTALL)
+        {
+            misc_deregister(&install_misc);
+        }
+        return ret;
+    }
 
-	pr_info("emex64-img4: authenticated boot manifest handoff available\n");
+    pr_info("emex64-img4: authenticated boot manifest handoff available\n");
 
-	ret = misc_register(&apnonce_misc);
-	if(ret)
-	{
-		misc_deregister(&boot_misc);
-		misc_deregister(&install_misc);
-		misc_deregister(&ecid_misc);
-    	return ret;
-	}
+    ret = misc_register(&apnonce_misc);
+    if(ret)
+    {
+        misc_deregister(&boot_misc);
+        if(flags & EBOOT_IM4M_INSTALL)
+        {
+            misc_deregister(&install_misc);
+        }
+        misc_deregister(&ecid_misc);
+        return ret;
+    }
 
-	ret = misc_register(&apngen_misc);
-	if(ret)
-	{
-		misc_deregister(&boot_misc);
-		misc_deregister(&install_misc);
-		misc_deregister(&ecid_misc);
-		misc_deregister(&apnonce_misc);
-    	return ret;
-	}
+    ret = misc_register(&apngen_misc);
+    if(ret)
+    {
+        misc_deregister(&boot_misc);
+        if(flags & EBOOT_IM4M_INSTALL)
+        {
+            misc_deregister(&install_misc);
+        }
+        misc_deregister(&ecid_misc);
+        misc_deregister(&apnonce_misc);
+        return ret;
+    }
 
-	return 0;
+    ret = misc_register(&nvram_misc);
+    if(ret)
+    {
+        misc_deregister(&apngen_misc);
+        misc_deregister(&apnonce_misc);
+        misc_deregister(&ecid_misc);
+        if(flags & EBOOT_IM4M_INSTALL)
+        {
+            misc_deregister(&install_misc);
+        }
+        misc_deregister(&boot_misc);
+        return ret;
+    }
+
+    return 0;
 }
 
 late_initcall(emex64_img4_init);

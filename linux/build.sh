@@ -146,6 +146,11 @@ package_epsw() {
 package_ota() {
     echo "== creating $SHIRA_RELEASE_TYPE OTA archive"
     mkdir -p "$HERE/../Build"
+    python3 "$HOST_DIR/update_ramdisk.py" check "$HERE/Build/im4p" \
+        "$SHIRA_VERSION" "$SHIRA_BUILD" "$HERE/Build/update-build.json" || {
+        echo 'error: build matching update payloads with --update-only first' >&2
+        return 1
+    }
 
     "$HERE/../eBoot/Build/tools/img4" ota \
         "$HERE/.." \
@@ -156,7 +161,9 @@ package_ota() {
         "$SHIRA_RELEASE_TYPE" \
         "$SHIRA_BUILD_TRAIN" \
         EmexGeneric1,1 \
-        "$HERE/../Build/Shira_${SHIRA_VERSION}_${SHIRA_BUILD}_Update.ota"
+        "$HERE/../Build/Shira_${SHIRA_VERSION}_${SHIRA_BUILD}_OTA.zip" \
+        "$HERE/Build/im4p/update-kernelcache.im4p" \
+        "$HERE/Build/im4p/update-ramdisk.im4p"
 }
 
 if [ "${1:-}" = "--ota-only" ]; then
@@ -423,6 +430,18 @@ PY_SYSTEM
         "$HERE/local/init/main.c" \
         -o "$stage/init" -lcrypto
 
+    MINIZIP="$HERE/src/zlib/contrib/minizip"
+
+    "$GCC_PREFIX/bin/emex64e-linux-gnu-gcc" \
+        --sysroot="$BUILD/sysroot" \
+        -O2 -Wall -Wextra \
+        -I"$MINIZIP" \
+        "$HERE/local/softwareupdated/main.c" \
+        "$MINIZIP/unzip.c" \
+        "$MINIZIP/ioapi.c" \
+        -o "$stage/usr/bin/softwareupdated" \
+        -lz -lplist-2.0 -lcurl -lcrypto
+
     echo '== creating SSV image'
     mke2fs -q -F -t ext4 -b 4096 -L System -m 0 -E root_owner=0:0 -d "$stage" "$image" 524288
     
@@ -564,12 +583,75 @@ gnu_make4() {
     command -v "$1" >/dev/null 2>&1 && "$1" --version 2>/dev/null | head -1 | grep -Eq 'GNU Make ([4-9]|[1-9][0-9])\.'
 }
 
-if [ "${1:-}" = "--only-kernel" ] || [ "${1:-}" = "--system-only" ]; then
+build_update() (
+    set -eu
+    UPDATE=$BUILD/linux-update
+    PLD_OUT=$HERE/Build
+    IMG4=$HERE/../eBoot/Build/tools/img4
+    [ -s "$BUILD/linux/.config" ] || { echo 'error: missing recovery kernel config' >&2; exit 1; }
+    [ -d "$BUILD/staged/etc" ] || { echo 'error: run --system-only first' >&2; exit 1; }
+    for name in llb eboot emexlogo kernelcache System; do
+        [ -s "$PLD_OUT/im4p/$name.im4p" ] || { echo "error: missing $name.im4p" >&2; exit 1; }
+    done
+    mkdir -p "$UPDATE" "$PLD_OUT/bin" "$PLD_OUT/im4p"
+    rm -f "$PLD_OUT/update-build.json"
+    work=$(mktemp -d "$BUILD/update.XXXXXX")
+    trap 'rm -rf "$work"' EXIT
+    update_make() (
+        unset PKG_CONFIG_SYSROOT_DIR PKG_CONFIG_LIBDIR PKG_CONFIG_PATH CONFIG_SITE
+        if [ "$(uname -s)" = Darwin ]; then
+            export PKG_CONFIG_PATH="$(brew --prefix openssl@3)/lib/pkgconfig"
+        fi
+        HOSTCFLAGS="$KHOSTCFLAGS" "$MAKE" -C "$SRC/linux" O="$UPDATE" \
+            ARCH=emex64 LLVM="$EMEX64_LLVM/" CLANG_TARGET_FLAGS_emex64=emex64-linux-gnu \
+            HOSTCC="$HOSTCC" LDFLAGS_vmlinux="-pie --no-dynamic-linker -z notext" \
+            EXTRAVERSION="${LINUX_LOCALVERSION:-}" LOCALVERSION= "$@"
+    )
+    echo '== configuring UpdateKernelCache'
+    cp "$BUILD/linux/.config" "$UPDATE/.config"
+    "$SRC/linux/scripts/config" --file "$UPDATE/.config" \
+        --disable EMEX64_SSV --enable BLK_DEV_INITRD --enable RD_LZ4 \
+        --enable DEVTMPFS --set-str INITRAMFS_SOURCE '' \
+        --set-str CMDLINE 'rdinit=/init restore-ui quiet loglevel=0'
+    update_make olddefconfig
+    for option in BLK_DEV_INITRD RD_LZ4 DEVTMPFS; do
+        grep -qx "CONFIG_${option}=y" "$UPDATE/.config" || {
+            echo "error: update kernel missing CONFIG_${option}" >&2; exit 1;
+        }
+    done
+    update_make -j "$JOBS" vmlinux
+    "$EMEX64_LLVM/llvm-strip" --strip-debug -o "$work/update-kernelcache.elf" "$UPDATE/vmlinux"
+    "$IMG4" pack rkrn "Shira $LINUX_VERSION Update KernelCache" \
+        "$work/update-kernelcache.elf" "$work/update-kernelcache.im4p"
+
+    echo '== building updated and UpdateRamDisk'
+    "$GCC_PREFIX/bin/emex64e-linux-gnu-gcc" \
+        --sysroot="$BUILD/sysroot" \
+        -O2 -Wall -Wextra -static -pthread -DUPDATED_EXPERIMENTAL_SINGLE_SLOT \
+        -I "$HERE/local/restored" \
+        -I "$HERE/../eBoot/include" \
+        -I "$HERE/overlay/linux/include/uapi" \
+        "$HERE/local/updated/main.c" \
+        "$HERE/local/restored/restore_img4.c" \
+        "$HERE/../eBoot/src/loader/der.c" \
+        -o "$work/updated" -lcrypto -lz -ldl
+    python3 "$HOST_DIR/update_ramdisk.py" create "$work/updated" \
+        "$BUILD/staged/etc" "$HERE/local/updated/migration.list" "$work/update-ramdisk.cpio"
+    lz4 -l -1 -c "$work/update-ramdisk.cpio" > "$work/update-ramdisk.cpio.lz4"
+    "$IMG4" pack rdsk 'Shira Update RamDisk' "$work/update-ramdisk.cpio.lz4" \
+        "$work/update-ramdisk.im4p"
+    mv "$work/update-kernelcache.elf" "$work/update-ramdisk.cpio.lz4" "$PLD_OUT/bin/"
+    mv "$work/update-kernelcache.im4p" "$work/update-ramdisk.im4p" "$PLD_OUT/im4p/"
+    python3 "$HOST_DIR/update_ramdisk.py" stamp "$PLD_OUT/im4p" \
+        "$SHIRA_VERSION" "$SHIRA_BUILD" "$PLD_OUT/update-build.json"
+)
+
+if [ "${1:-}" = "--only-kernel" ] || [ "${1:-}" = "--system-only" ] || [ "${1:-}" = "--update-only" ]; then
     [ -f "$SRC/linux/Makefile" ] && [ -f "$BUILD/linux/.config" ] || {
         echo "error: run a full Linux build first" >&2
         exit 1
     }
-    [ "${1:-}" = "--system-only" ] || [ -s "$HERE/Build/im4p/ramdisk.im4p" ] || {
+    [ "${1:-}" != "--only-kernel" ] || [ -s "$HERE/Build/im4p/ramdisk.im4p" ] || {
         echo "error: run --ramdisk-only first" >&2
         exit 1
     }
@@ -611,6 +693,10 @@ if [ "${1:-}" = "--only-kernel" ] || [ "${1:-}" = "--system-only" ]; then
         cp "$DEFCONFIG" "$BUILD/linux/.defconfig.emex64"
     }
     configure_recovery_kernel
+    if [ "${1:-}" = "--update-only" ]; then
+        build_update
+        exit 0
+    fi
     if [ "${1:-}" = "--system-only" ]; then
         build_system
         if [ -s "$HERE/Build/im4p/ramdisk.im4p" ] && [ -s "$BUILD/linux/vmlinux" ]; then
@@ -1278,7 +1364,6 @@ if [ "$(uname -s)" != Linux ]; then
     KHOSTCFLAGS="-I$HOSTINC -include $HOSTINC/host-compat.h"
 fi
 
-
 echo "== Linux $LINUX_VERSION headers"
 mkdir -p "$BUILD/linux"
 DEFCONFIG=$HERE/overlay/linux/arch/emex64/configs/emex64_defconfig
@@ -1833,7 +1918,7 @@ autotools gnupg "$GPGRT" -- --disable-nls --disable-doc --disable-tests \
     --disable-ntbtls --disable-gnutls --disable-photo-viewers \
     --without-readline
 
-echo "== nano $NANO_VERSION, htop $HTOP_VERSION, zsh $ZSH_VERSION, 2048, fastfetch $FASTFETCH_VERSION"
+echo "== nano $NANO_VERSION, htop $HTOP_VERSION, zsh $ZSH_VERSION, 2048, xxd, fastfetch $FASTFETCH_VERSION"
 autotools nano -- --disable-nls --disable-libmagic --enable-utf8
 autotools dialog NCURSES_CONFIG=none -- --with-ncursesw --disable-nls --disable-rpath-hack
 # libedit: the line editor of lldb's prompt (history, the arrow keys, tab)
@@ -2212,3 +2297,5 @@ done
 build_system
 build_ramdisk
 package_epsw
+build_update
+package_ota
