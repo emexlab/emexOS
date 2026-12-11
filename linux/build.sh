@@ -629,11 +629,11 @@ build_update() (
         --sysroot="$BUILD/sysroot" \
         -O2 -Wall -Wextra -static -pthread -DUPDATED_EXPERIMENTAL_SINGLE_SLOT \
         -I "$HERE/local/restored" \
-        -I "$HERE/../eBoot/include" \
+        -I "$HERE/../eBoot/lib/libimg4pq/include/public" \
         -I "$HERE/overlay/linux/include/uapi" \
         "$HERE/local/updated/main.c" \
         "$HERE/local/restored/restore_img4.c" \
-        "$HERE/../eBoot/src/loader/der.c" \
+        "$HERE/../eBoot/lib/libimg4pq/src/der.c" \
         -o "$work/updated" -lcrypto -lz -ldl
     python3 "$HOST_DIR/update_ramdisk.py" create "$work/updated" \
         "$BUILD/staged/etc" "$HERE/local/updated/migration.list" "$work/update-ramdisk.cpio"
@@ -739,11 +739,11 @@ build_ramdisk() {
     "$GCC_PREFIX/bin/emex64e-linux-gnu-gcc" \
         --sysroot="$BUILD/sysroot" \
         -O2 -Wall -Wextra -pthread \
-        -I "$HERE/../eBoot/include" \
+        -I "$HERE/../eBoot/lib/libimg4pq/include/public" \
         -I "$HERE/overlay/linux/include/uapi" \
         "$HERE/local/restored/main.c" \
         "$HERE/local/restored/restore_img4.c" \
-        "$HERE/../eBoot/src/loader/der.c" \
+        "$HERE/../eBoot/lib/libimg4pq/src/der.c" \
         -o "$RAMDISK/sbin/restored" -lcrypto
 
     chmod 755 "$RAMDISK/sbin/restored"

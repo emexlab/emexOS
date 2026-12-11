@@ -23,7 +23,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "restore_img4.h"
-#include <loader/der.h>
+#include <libimg4pq/der.h>
 #include <openssl/crypto.h>
 #include <string.h>
 
