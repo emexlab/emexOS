@@ -2050,7 +2050,7 @@ static int request_update_boot(int root,
         return error("activation not confirmed; inspect OTA state before reboot");
     }
 
-    puts("OTA boot requested. Rebooting into authenticated UpdateBrain.");
+    puts("OTA boot requested. Rebooting into authenticated UpdateBrain (boot test only).");
     fflush(NULL);
     sync();
 
@@ -2061,15 +2061,14 @@ static int request_update_boot(int root,
 
 static void usage(void)
 {
-    fprintf(stderr, "usage: softwareupdated [--update [--server URL] [--allow-http]]\n"
-                    "       softwareupdated --list [--server URL] [--allow-http]\n"
+    fprintf(stderr, "usage: softwareupdated --list [--server URL] [--allow-http]\n"
                     "       softwareupdated --download <build|latest> [--server URL] [--allow-http] [--stage-dir PATH]\n"
                     "       softwareupdated --prepare-build <build|latest> [--server URL] [--allow-http] [--stage-dir PATH]\n"
                     "       softwareupdated --prepare OTA.zip [--server URL] [--tss-url URL] [--allow-http] [--stage-dir PATH]\n"
                     "       server defaults to IMG4_SERVER or " SU_DEFAULT_SERVER ". TSS_URL overrides the derived TSS endpoint.\n"
                     "       Host tests only: --ecid N --nonce HEX (both required with a non-default --stage-dir).\n"
                     "       softwareupdated --status|--cancel [--stage-dir PATH]\n"
-                    "       softwareupdated --install (request authenticated OTA boot, reboot)\n");
+                    "       softwareupdated --install (request authenticated OTA boot test, reboot)\n");
 }
 
 int main(int argc,
@@ -2078,25 +2077,19 @@ int main(int argc,
     const char *archive = NULL, *url = NULL, *server = NULL, *ecid_s = NULL, *nonce_s = NULL, *path = DEFAULT_STAGE, *wanted = NULL;
     int allow_http = 0;
 
-    if(argc == 2 && (!strcmp(argv[1], "--help") || !strcmp(argv[1], "-h")))
+    if(argc < 2)
     {
         usage();
-        return 0;
+        return 2;
     }
 
-    const char *op = argc < 2 ? "--update" : argv[1];
-    int i = argc < 2 ? 1 : 2;
-    int interactive = !strcmp(op, "--update");
-    if(interactive && (!isatty(STDIN_FILENO) || geteuid() != 0))
-    {
-        error("interactive update requires root and a terminal; use --prepare-build for scripting");
-        return 1;
-    }
+    const char *op = argv[1];
+    int i = 2;
     int is_local = !strcmp(op, "--prepare");
     int is_build = !strcmp(op, "--prepare-build");
     int is_list = !strcmp(op, "--list");
     int is_download = !strcmp(op, "--download");
-    int is_prepare = is_local || is_build || interactive;
+    int is_prepare = is_local || is_build;
     int network = is_prepare || is_list || is_download;
     int is_install = !strcmp(op, "--install");
 
@@ -2123,7 +2116,7 @@ int main(int argc,
             wanted = argv[i++];
         }
     }
-    else if(!interactive && !is_list && !is_install && strcmp(op, "--status") && strcmp(op, "--cancel"))
+    else if(!is_list && !is_install && strcmp(op, "--status") && strcmp(op, "--cancel"))
     {
         usage();
         return 2;
@@ -2137,7 +2130,7 @@ int main(int argc,
 
     for(; i < argc; i++)
     {
-        if(!strcmp(argv[i], "--stage-dir") && i + 1 < argc && !is_list && !interactive)
+        if(!strcmp(argv[i], "--stage-dir") && i + 1 < argc && !is_list)
         {
             path = argv[++i];
         }
@@ -2149,11 +2142,11 @@ int main(int argc,
         {
             url = argv[++i];
         }
-        else if(is_prepare && !interactive && !strcmp(argv[i], "--ecid") && i + 1 < argc && !ecid_s)
+        else if(is_prepare && !strcmp(argv[i], "--ecid") && i + 1 < argc && !ecid_s)
         {
             ecid_s = argv[++i];
         }
-        else if(is_prepare && !interactive && !strcmp(argv[i], "--nonce") && i + 1 < argc && !nonce_s)
+        else if(is_prepare && !strcmp(argv[i], "--nonce") && i + 1 < argc && !nonce_s)
         {
             nonce_s = argv[++i];
         }
@@ -2286,7 +2279,7 @@ int main(int argc,
             }
 
             modefd = -1;
-            if(interactive || is_install || !strcmp(op, "--cancel"))
+            if(is_install || !strcmp(op, "--cancel"))
             {
                 errno = saved;
                 perror(why);
@@ -2311,64 +2304,7 @@ int main(int argc,
         }
     }
 
-    if(interactive)
-    {
-        struct stat st;
-        unsigned char bytes[8];
-        char current[65], answer[64];
-        struct su_asset selected = {0};
-        char downloaded[PATH_MAX];
-        int fd = open_device("/dev/ecid");
-        if(fd < 0){rc=-1;goto finish;}
-        rc=read_exact(fd,bytes,sizeof(bytes));
-        close(fd);
-        if(rc || !decode_ecid(bytes)){rc=error("cannot identify device ECID");goto finish;}
-        su_current_build(current);
-        puts("Found local device in normal mode");
-        printf("ECID: %" PRIu64 "\n",decode_ecid(bytes));
-        printf("Product profile: %s\nInstalled build: %s\n\n",SU_PRODUCT_TYPE,*current?current:"unknown");
-        if(!fstatat(root,"prepared",&st,AT_SYMLINK_NOFOLLOW))
-        {
-            puts("An update is already prepared. Use --status, --install or --cancel.");
-            goto finish;
-        }
-        if(errno != ENOENT){rc=error("cannot inspect prepared update");goto finish;}
-        if(curl_global_init(CURL_GLOBAL_DEFAULT)!=CURLE_OK){rc=-1;goto finish;}
-        rc=su_catalog_mode(server,allow_http,NULL,&selected,1);
-        if(rc == 1)
-        {
-            puts("No update selected.");
-            rc=0;
-            curl_global_cleanup();
-            goto finish;
-        }
-        if(!rc)
-        {
-            printf("Selected build %s. Existing Data will be preserved.\n",selected.build);
-            puts("Build ordering is not enforced; verify that this is the intended release.");
-            if(su_prompt("Download and prepare this update? [y/N]: ",answer,sizeof(answer)) ||
-               (strcmp(answer,"y") && strcmp(answer,"Y")))
-            {
-                puts("Cancelled.");
-                curl_global_cleanup();
-                goto finish;
-            }
-            rc=su_download(root,path,server,allow_http,&selected,downloaded);
-            if(!rc)rc=prepare(root,downloaded,url,0,nonce,allow_http,selected.build);
-        }
-        curl_global_cleanup();
-        if(!rc)
-        {
-            printf("\nBuild %s is prepared for trusted boot verification.\n",selected.build);
-            puts("Save your work. The device will reboot into UpdateBrain.");
-            if(!su_prompt("Install now? [y/N]: ",answer,sizeof(answer)) &&
-               (!strcmp(answer,"y") || !strcmp(answer,"Y")))
-                rc=request_update_boot(root,modefd,mode);
-            else
-                puts("Update prepared. Run softwareupdated --install when ready.");
-        }
-    }
-    else if(is_install)
+    if(is_install)
     {
         rc = request_update_boot(root, modefd, mode);
     }
