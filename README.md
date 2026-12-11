@@ -141,7 +141,7 @@ See `LICENSE` for the full license terms.
 - [ ] fix firmlink problems in VFS (certain operations dont work)
 - [ ] extend kernel level firmlink support to support a not defined amount of firmlinks
 - [x] fix rebooting
-- [ ] add OTA update support, so people don't have to DFU every time
+- [x] add OTA update support, so people don't have to DFU every time
 - [ ] merge `bootd.sh` and `bootr.sh` into `boot.sh`
 - [ ] extend `patchlogo.sh` for the lols
 - [ ] allow changing `boot-args`, by just blocking boot arguments that change what gets mounted as what (aka keeping SSV enforcement, enforcing SSV lol)
