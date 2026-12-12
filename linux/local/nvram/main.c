@@ -54,13 +54,12 @@ static _Noreturn void nvusage(const char *reason,
                               ...)
 {
     char buf[512] = "no arguments specified";
-    int cnt = 0;
 
     if(reason != NULL)
     {
         va_list ap;
         va_start(ap, reason);
-        cnt = vsnprintf(buf, sizeof(buf), reason, ap);
+        vsnprintf(buf, sizeof(buf), reason, ap);
         va_end(ap);
     }
 
