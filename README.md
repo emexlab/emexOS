@@ -148,4 +148,4 @@ See `LICENSE` for the full license terms.
 - [x] only let the init process(so PID 1) register firmlinks
 - [x] rotate nonce generator once per boot
 - [ ] rewrite apple's `nvram` command 1:1
-- [ ] allow changing `boot-args`, by just blocking boot arguments that change what gets mounted as what (aka keeping SSV enforcement, enforcing SSV lol)
+- [x] allow changing `boot-args`, by just blocking boot arguments that change what gets mounted as what (aka keeping SSV enforcement, enforcing SSV lol)

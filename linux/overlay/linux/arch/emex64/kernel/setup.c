@@ -39,6 +39,9 @@
 #include <asm/setup.h>
 #include <asm/pgtable.h>
 #include <linux/math.h>
+#include <linux/ctype.h>
+#include <linux/moduleparam.h>
+
 
 struct e64_boot_info emex64_boot_info __section(".data") = { 0 };
 struct eboot_info emex64_eboot_info __section(".data") = { 0 };
@@ -1778,6 +1781,114 @@ static void __init eboot_console_start(void)
     pr_info("emex64: eBoot indexed console active (no framebuffer mode change)\n");
 }
 
+#ifdef CONFIG_EMEX64_SSV
+
+static bool __init emex64_ssv_protected_arg(const char *param)
+{
+    static const char * const protected[] = {
+        "root",
+        "rootfstype",
+        "rootflags",
+        "rootwait",
+        "rootdelay",
+        "init",
+        "rdinit",
+        "rw",
+        "ro",
+        "dm-mod.create",
+        "dm-mod.waitfor",
+        "bootconfig",
+    };
+
+    for(size_t i = 0; i < ARRAY_SIZE(protected); i++)
+    {
+        if(parameq(param, protected[i]))
+        {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+
+static void __init emex64_ssv_append_args(char *dst,
+                                          const char *src,
+                                          size_t size)
+{
+    static char scratch[E64BOOT_INFO_CMDLINE_SIZE] __initdata;
+    char *p, *next, *param, *val;
+
+    if(strscpy(scratch, src, sizeof(scratch)) < 0)
+    {
+        return;
+    }
+
+    p = skip_spaces(scratch);
+
+    while(*p)
+    {
+        const char *raw = src + (p - scratch);
+        size_t used = strlen(dst);
+        size_t len;
+        bool quoted = false;
+
+        next = next_arg(p, &param, &val);
+        len = next - p;
+
+        while(len && isspace(raw[len - 1]))
+        {
+            len--;
+        }
+
+        for(size_t i = 0; i < len; i++)
+        {
+            if(raw[i] == '"')
+            {
+                quoted = !quoted;
+            }
+        }
+
+        if(quoted)
+        {
+            pr_warn("SSV: malformed boot argument\n");
+            break;
+        }
+
+        /* do not permit arguments to be passed directly to init */
+        if(!val && !strcmp(param, "--"))
+        {
+            break;
+        }
+
+        if(emex64_ssv_protected_arg(param))
+        {
+            pr_warn("SSV: ignoring boot argument '%s'\n", param);
+            p = next;
+            continue;
+        }
+
+        /* never append a partially truncated argument */
+        if(used + len + 2 > size)
+        {
+            pr_warn("SSV: boot command line exhausted\n");
+            break;
+        }
+
+        if(used)
+        {
+            dst[used++] = ' ';
+        }
+
+        memcpy(dst + used, raw, len);
+        dst[used + len] = '\0';
+
+        p = next;
+    }
+}
+
+#endif /* CONFIG_EMEX64_SSV */
+
 void __init setup_arch(char **cmdline_p)
 {
     struct emex64_board *b = &emex64_board;
@@ -1797,13 +1908,15 @@ void __init setup_arch(char **cmdline_p)
     init_mm.brk = (unsigned long)_end;
     strscpy(boot_command_line, CONFIG_CMDLINE, COMMAND_LINE_SIZE);
 
-    #ifndef CONFIG_EMEX64_SSV
     if(b->cmdline)
     {
+#ifdef CONFIG_EMEX64_SSV
+        emex64_ssv_append_args(boot_command_line, b->cmdline, COMMAND_LINE_SIZE);
+#else
         strlcat(boot_command_line, " ", COMMAND_LINE_SIZE);
         strlcat(boot_command_line, b->cmdline, COMMAND_LINE_SIZE);
+#endif /* CONFIG_EMEX64_SSV */
     }
-    #endif /* CONFIG_EMEX64_SSV */
 
     *cmdline_p = boot_command_line;
     emex64_display = !recovery && b->fb_base && b->gpu_regs &&
