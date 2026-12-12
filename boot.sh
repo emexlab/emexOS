@@ -47,6 +47,7 @@ TSS_PORT="8080"
 MEM_GB="8"
 ECID=""
 KEEP_NAND=0
+NO_BOOT=0
 NO_RESTORE=0
 HEADLESS=0
 
@@ -76,11 +77,12 @@ Commands:
 
 Options:
   -k, --keep-nand       Reuse existing NAND image instead of recreating it
+      --no-boot         Do not start emex64vm (restore an already-running target)
       --no-restore      Start VM (and local TSS) without running edevicerestore
   -e, --epsw <path>     Restore bundle for 'local' (default: Build/Shira_<version>_<build>_Restore.epsw)
-      --ota <path>     OTA archive (default: Build/Shira_<version>_<build>_OTA.zip)
-      --rom-build <id> ROM release ID (default: selected build)
-      --store <path>   Local development store (default: $STORE)
+      --ota <path>      OTA archive (default: Build/Shira_<version>_<build>_OTA.zip)
+      --rom-build <id>  ROM release ID (default: selected build)
+      --store <path>    Local development store (default: $STORE)
   -b, --build <id>      Build ID for local TSS (default: $BUILD_ID)
   -p, --port <port>     Port for local TSS server (default: $TSS_PORT)
       --ecid <hex>      Override device ECID
@@ -314,13 +316,17 @@ run_edevicerestore() {
 cmd_public() {
     unset EDR_TSS_URL
     ensure_ecid
-    prepare_nand "$PUBLIC_NAND"
-    start_vm "$PUBLIC_NAND"
+    if [[ "$NO_BOOT" -eq 0 ]]; then
+        prepare_nand "$PUBLIC_NAND"
+        start_vm "$PUBLIC_NAND"
+    fi
     if [[ "$NO_RESTORE" -eq 0 ]]; then
         run_edevicerestore --latest
     fi
-    wait "$VM_PID"
-    VM_PID=""
+    if [[ -n "$VM_PID" ]]; then
+        wait "$VM_PID"
+        VM_PID=""
+    fi
 }
 
 cmd_local() {
@@ -330,13 +336,20 @@ cmd_local() {
     ensure_ecid
     start_local_tss
     export_catalogs
-    prepare_nand "$LOCAL_NAND"
-    start_vm "$LOCAL_NAND" "$HERE/Build/SecureROM_${ROM_BUILD}.bin"
+    if [[ "$NO_BOOT" -eq 0 ]]; then
+        prepare_nand "$LOCAL_NAND"
+        start_vm "$LOCAL_NAND" "$HERE/Build/SecureROM_${ROM_BUILD}.bin"
+    fi
     if [[ "$NO_RESTORE" -eq 0 ]]; then
         run_edevicerestore "$EPSW"
     fi
-    wait "$VM_PID"
-    VM_PID=""
+    if [[ -n "$VM_PID" ]]; then
+        wait "$VM_PID"
+        VM_PID=""
+    elif [[ "$NO_RESTORE" -eq 1 && -n "$TSS_PID" ]]; then
+        wait "$TSS_PID"
+        TSS_PID=""
+    fi
 }
 
 cmd_clean() {
@@ -374,6 +387,11 @@ while [[ $# -gt 0 ]]; do
 
         -k|--keep-nand)
             KEEP_NAND=1
+            shift
+            ;;
+
+        --no-boot)
+            NO_BOOT=1
             shift
             ;;
 
