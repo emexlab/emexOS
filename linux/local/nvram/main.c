@@ -50,13 +50,19 @@ int main(int argc, char *argv[])
     /* has to run as superuser for obvious reasons  */
     if(geteuid() != 0)
     {
-        nvprintf("not running as super user");
+        nvprintf("Not running as super user");
         return 2;
     }
 
     if(argc < 2)
     {
-        nvprintf("(usage: no arguments specified)");
+        nvprintf(
+            "(usage: no arguments specified)\n"
+            "nvram name[=value] ...\n"
+            "\tname=value set named variable\n"
+            "\tname       print variable\n"
+            "Note that arguments and options are executed in order."
+        );
         return 1;
     }
 
@@ -64,7 +70,7 @@ int main(int argc, char *argv[])
     nvram_t nvram = nvram_open(NVRAM_DEVICE_PATH);
     if(nvram == NULL)
     {
-        nvprintf("couldn't open nvram (%s)", strerror(errno));
+        nvprintf("Couldn't open nvram (%s)", strerror(errno));
         return 3;
     }
 
@@ -73,6 +79,11 @@ int main(int argc, char *argv[])
     if(separator == NULL)
     {
         char *variable = nvram_read_variable(nvram, argv[1]);
+        if(variable == NULL)
+        {
+            nvprintf("Error getting variable - '%s': data was not found", variable);
+            return 5;
+        }
         printf("%s=%s\n", arg, variable);
         goto close;
     }
@@ -83,14 +94,14 @@ int main(int argc, char *argv[])
 
     if(!nvram_write_variable(nvram, name, value))
     {
-        nvprintf("couldn't write variable (%s)", strerror(errno));
+        nvprintf("Couldn't write variable (%s)", strerror(errno));
         nvram_close(nvram);
         return 4;
     }
 
     if(!nvram_sync(nvram))
     {
-        nvprintf("couldn't synchronize nvram (%s)", strerror(errno));
+        nvprintf("Couldn't synchronize nvram (%s)", strerror(errno));
         nvram_close(nvram);
         return 4;
     }
@@ -98,7 +109,7 @@ int main(int argc, char *argv[])
 close:
     if(!nvram_close(nvram))
     {
-        nvprintf("couldn't close nvram (%s)", strerror(errno));
+        nvprintf("Couldn't close nvram (%s)", strerror(errno));
         return 3;
     }
     return 0;
