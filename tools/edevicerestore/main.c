@@ -107,7 +107,7 @@ typedef struct {
 
 static const edr_device_map_t edr_devices[] = {
     { 0x2500, 0x02, "EmexGeneric1,1" },
-    { 0x09c4, 0x02, "EmexGeneric1,2" },
+    { 0x09c4, 0x02, "EmexGeneric1,1" },
 };
 
 static const char *edr_identify_device(const struct irecv_device_info *info,
