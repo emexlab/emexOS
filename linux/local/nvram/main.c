@@ -50,8 +50,8 @@ static int nvprintf(const char *fmt,
 }
 
 /* lol I love creating this kind of symbols */
-static int nvusage(const char *reason,
-                   ...)
+static _Noreturn void nvusage(const char *reason,
+                              ...)
 {
     char buf[512] = "no arguments specified";
     int cnt = 0;
@@ -74,7 +74,7 @@ static int nvusage(const char *reason,
         "Note that arguments and options are executed in order.", buf
     );
 
-    return cnt;
+    exit(NVRAM_CMD_RET_ERR_UNKNOWN_CMD);
 }
 
 /* inspired by apples command (WIP) */
@@ -90,7 +90,6 @@ int main(int argc, char *argv[])
     if(argc < 2)
     {
         nvusage(NULL);
-        return NVRAM_CMD_RET_ERR_UNKNOWN_CMD;
     }
 
     /* now we open up the device */
