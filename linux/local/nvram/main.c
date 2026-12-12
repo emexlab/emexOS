@@ -37,8 +37,8 @@
 #define NVRAM_CMD_RET_ERR_IO            3
 #define NVRAM_CMD_RET_ERR_NO_SUCH_VAR   4
 
-int nvprintf(const char *fmt,
-             ...)
+static int nvprintf(const char *fmt,
+                    ...)
 {
     va_list ap;
     va_start(ap, fmt);
@@ -46,6 +46,34 @@ int nvprintf(const char *fmt,
     int cnt = vsnprintf(buf, sizeof(buf), fmt, ap);
     fprintf(stderr, "%s: %s\n", program_invocation_short_name, buf);
     va_end(ap);
+    return cnt;
+}
+
+/* lol I love creating this kind of symbols */
+static int nvusage(const char *reason,
+                   ...)
+{
+    char buf[512] = "no arguments specified";
+    int cnt = 0;
+
+    if(reason != NULL)
+    {
+        va_list ap;
+        va_start(ap, reason);
+        cnt = vsnprintf(buf, sizeof(buf), reason, ap);
+        va_end(ap);
+    }
+
+    nvprintf(
+        "(usage: %s)\n"
+        "nvram name[=value] ...\n"
+        "\t-d         delete the named variable(does not return error code)\n"
+        "\t-r         delete the named variable(returns error code if any)\n"
+        "\tname=value set named variable\n"
+        "\tname       print variable\n"
+        "Note that arguments and options are executed in order.", buf
+    );
+
     return cnt;
 }
 
@@ -61,13 +89,7 @@ int main(int argc, char *argv[])
 
     if(argc < 2)
     {
-        nvprintf(
-            "(usage: no arguments specified)\n"
-            "nvram name[=value] ...\n"
-            "\tname=value set named variable\n"
-            "\tname       print variable\n"
-            "Note that arguments and options are executed in order."
-        );
+        nvusage(NULL);
         return NVRAM_CMD_RET_ERR_UNKNOWN_CMD;
     }
 
@@ -79,32 +101,77 @@ int main(int argc, char *argv[])
         return NVRAM_CMD_RET_ERR_IO;
     }
 
-    char *arg = argv[1];
-    char *separator = strchr((char *)arg, '=');
-    if(separator == NULL)
+    bool needs_sync = false;
+
+    for(int i = 1; i < argc; i++)
     {
-        char *variable = nvram_read_variable(nvram, argv[1]);
-        if(variable == NULL)
+        if(argv[i][0] == '-' && argv[i][1] != '\0')
         {
-            nvprintf("Error getting variable - '%s': data was not found", variable);
-            return NVRAM_CMD_RET_ERR_NO_SUCH_VAR;
+            if(argv[i][2] != '\0')
+            {
+                nvusage("no such option as %s", argv[i]);
+            }
+
+            switch(argv[i][1])
+            {
+                case 'd':
+                    if(++i >= argc)
+                    {
+                        nvusage("missing name");
+                    }
+                    nvram_delete_variable(nvram, argv[i]);
+                    needs_sync = true;
+                    break;
+                case 'r':
+                    if(++i >= argc)
+                    {
+                        nvusage("missing name");
+                    }
+                    if(!nvram_delete_variable(nvram, argv[i]))
+                    {
+                        nvprintf("Error deleting variable - '%s': %s", argv[i], errno == ENOENT ? "data was not found" : strerror(errno));
+                        return NVRAM_CMD_RET_ERR_NO_SUCH_VAR;
+                    }
+                    needs_sync = true;
+                    break;
+                default:
+                    nvusage("no such option as ", argv[i]);
+                    break;
+            }
         }
-        printf("%s=%s\n", arg, variable);
-        goto close;
+        else
+        {
+            char *separator = strchr((char*)argv[i], '=');
+            if(separator != NULL)
+            {
+                *separator = '\0';
+                const char *name = argv[i];
+                const char *value = separator + 1;
+
+                if(!nvram_write_variable(nvram, name, value))
+                {
+                    nvprintf("Couldn't write variable (%s)", strerror(errno));
+                    nvram_close(nvram);
+                    return NVRAM_CMD_RET_ERR_IO;
+                }
+
+                needs_sync = true;
+            }
+            else
+            {
+                char *variable = nvram_read_variable(nvram, argv[1]);
+                if(variable == NULL)
+                {
+                    nvprintf("Error getting variable - '%s': data was not found", variable);
+                    return NVRAM_CMD_RET_ERR_NO_SUCH_VAR;
+                }
+                printf("%s\t%s\n", argv[1], variable);
+                goto close;
+            }
+        }
     }
 
-    const char *name = (const char *)arg;
-    const char *value = separator + 1;
-    *separator = '\0';
-
-    if(!nvram_write_variable(nvram, name, value))
-    {
-        nvprintf("Couldn't write variable (%s)", strerror(errno));
-        nvram_close(nvram);
-        return NVRAM_CMD_RET_ERR_IO;
-    }
-
-    if(!nvram_sync(nvram))
+    if(needs_sync && !nvram_sync(nvram))
     {
         nvprintf("Couldn't synchronize nvram (%s)", strerror(errno));
         nvram_close(nvram);
