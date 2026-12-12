@@ -99,6 +99,33 @@ restore_mode_step_t restore_mode_steps[] = {
 #define RVM_STEPS   (sizeof(recovery_mode_steps) / sizeof(restore_mode_step_t))
 #define RSM_STEPS   (sizeof(restore_mode_steps) / sizeof(restore_mode_step_t))
 
+typedef struct {
+    uint16_t cpid;
+    uint8_t bdid;
+    const char *product_type;
+} edr_device_map_t;
+
+static const edr_device_map_t edr_devices[] = {
+    { 0x2500, 0x02, "EmexGeneric1,1" },
+    { 0x09c4, 0x02, "EmexGeneric1,2" },
+};
+
+static const char *edr_identify_device(const struct irecv_device_info *info,
+                                       char *chipset,
+                                       size_t chipset_size)
+{
+    snprintf(chipset, chipset_size, "e64%04xap", info->cpid);
+    for(size_t i = 0; i < sizeof(edr_devices) / sizeof(edr_devices[0]); i++)
+    {
+        if(edr_devices[i].cpid == info->cpid &&
+           edr_devices[i].bdid == info->bdid)
+        {
+            return edr_devices[i].product_type;
+        }
+    }
+    return "Unknown";
+}
+
 int main(int argc, char *argv[])
 {
     bool save_shsh = false, latest = false, automatic = false;
@@ -195,15 +222,19 @@ int main(int argc, char *argv[])
         goto fail_close_device;
     }
 
+    /* identification */
+    char chipset[16];
+    const char *product = edr_identify_device(info, chipset, sizeof(chipset));
+
     /* okay guys here it is */
     edr_log(EDR_LOG_SUCCESS, "Found device in DFU mode");
     edr_log(EDR_LOG_INFO, "ECID: %llu", info->ecid);
-    edr_log(EDR_LOG_INFO, "Identified device as %s, %s", "e642500ap", "EmexGeneric1,1");    /* there is only one anyways ;-; */
+    edr_log(EDR_LOG_INFO, "Identified device as %s, %s", chipset, product); /* there is only one anyways ;-; */
 
     if(list)
     {
         irecv_close(client);
-        return edr_firmware_list() != 0;
+        return edr_firmware_list(product) != 0;
     }
 
     if(latest || build)
@@ -211,7 +242,7 @@ int main(int argc, char *argv[])
         uint64_t selected_ecid = info->ecid;
         irecv_close(client);
         client = NULL;
-        if(edr_firmware_download(build, automatic, downloaded, sizeof(downloaded)) != 0)
+        if(edr_firmware_download(product, build, automatic, downloaded, sizeof(downloaded)) != 0)
         {
             goto fail;
         }

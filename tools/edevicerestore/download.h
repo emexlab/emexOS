@@ -25,7 +25,7 @@
 
 #include <stddef.h>
 
-int edr_firmware_list(void);
-int edr_firmware_download(const char *build, int automatic, char *path, size_t capacity);
+int edr_firmware_list(const char *product_type);
+int edr_firmware_download(const char *product_type, const char *requested, int automatic, char *path, size_t capacity);
 
 #endif /* EDR_DOWNLOAD_H */

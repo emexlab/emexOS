@@ -199,10 +199,17 @@ static bool signing_enabled(json_object *row)
     return json_object_get_boolean(field(row, "signed", json_type_boolean));
 }
 
-static bool compatible_product(json_object *row)
+static bool compatible_product(json_object *row,
+                               const char *product_type)
 {
+    if(!product_type)
+    {
+        return false;
+    }
+
+    size_t expected_len = strlen(product_type);
     const char *product = string_field(row, "product");
-    if(product && !strcmp(product, PRODUCT_TYPE))
+    if(product && !strcmp(product, product_type))
     {
         return true;
     }
@@ -216,9 +223,7 @@ static bool compatible_product(json_object *row)
     for(size_t i = 0; i < json_object_array_length(products); i++)
     {
         json_object *item = json_object_array_get_idx(products, i);
-        if(json_object_is_type(item, json_type_string) &&
-           json_object_get_string_len(item) == sizeof(PRODUCT_TYPE) - 1 &&
-           !strcmp(json_object_get_string(item), PRODUCT_TYPE))
+        if(json_object_is_type(item, json_type_string) && (size_t)json_object_get_string_len(item) == expected_len && !strcmp(json_object_get_string(item), product_type))
         {
             return true;
         }
@@ -288,9 +293,11 @@ static bool read_firmware(json_object *row, struct firmware *firmware)
     return true;
 }
 
-static int choose_firmware(const struct firmware *choices, size_t count)
+static int choose_firmware(const char *product_type,
+                           const struct firmware *choices,
+                           size_t count)
 {
-    printf("The following firmwares are currently being signed for %s:\n", PRODUCT_TYPE);
+    printf("The following firmwares are currently being signed for %s:\n", product_type);
     for(size_t i = 0; i < count; i++)
     {
         printf(" [%zu] %s (build %s)\n", i + 1, choices[i].version, choices[i].build);
@@ -330,8 +337,11 @@ static int choose_firmware(const struct firmware *choices, size_t count)
     }
 }
 
-static int select_firmware(json_object *catalog, const char *requested,
-                           bool automatic, struct firmware *selected)
+static int select_firmware(json_object *catalog,
+                           const char *product_type,
+                           const char *requested,
+                           bool automatic,
+                           struct firmware *selected)
 {
     json_object *rows = field(catalog, "builds", json_type_array);
     if(!rows)
@@ -352,7 +362,7 @@ static int select_firmware(json_object *catalog, const char *requested,
     {
         json_object *row = json_object_array_get_idx(rows, i);
         struct firmware firmware;
-        if(!signing_enabled(row) || !compatible_product(row) ||
+        if(!signing_enabled(row) || !compatible_product(row, product_type) ||
            !read_firmware(row, &firmware))
         {
             continue;
@@ -375,7 +385,7 @@ static int select_firmware(json_object *catalog, const char *requested,
     }
     else
     {
-        index = choose_firmware(choices, count);
+        index = choose_firmware(product_type, choices, count);
     }
 
     if(index >= 0)
@@ -586,7 +596,7 @@ done:
     return result;
 }
 
-int edr_firmware_list(void)
+int edr_firmware_list(const char *product_type)
 {
     if(curl_global_init(CURL_GLOBAL_DEFAULT) != CURLE_OK)
     {
@@ -603,12 +613,15 @@ int edr_firmware_list(void)
         for(size_t i = 0; i < json_object_array_length(rows); i++)
         {
             json_object *row = json_object_array_get_idx(rows, i);
+            if(!compatible_product(row, product_type))
+            {
+                continue;
+            }
             const char *build = string_field(row, "build");
             const char *version = string_field(row, "version");
             if(valid_build(build))
             {
-                printf("%-16s %-16s %s\n", build, version ? version : "?",
-                       signing_enabled(row) ? "YES" : "NO");
+                printf("%-16s %-16s %s\n", build, version ? version : "?", signing_enabled(row) ? "YES" : "NO");
             }
         }
         result = 0;
@@ -623,7 +636,11 @@ int edr_firmware_list(void)
     return result;
 }
 
-int edr_firmware_download(const char *requested, int automatic, char *path, size_t capacity)
+int edr_firmware_download(const char *product_type,
+                          const char *requested,
+                          int automatic,
+                          char *path,
+                          size_t capacity)
 {
     if(requested && !valid_build(requested))
     {
@@ -638,7 +655,7 @@ int edr_firmware_download(const char *requested, int automatic, char *path, size
     int result = -1;
     json_object *catalog = fetch_catalog();
     struct firmware firmware;
-    if(select_firmware(catalog, requested, automatic, &firmware))
+    if(select_firmware(catalog, product_type, requested, automatic, &firmware))
     {
         goto done;
     }
