@@ -114,7 +114,7 @@ static const char *edr_identify_device(const struct irecv_device_info *info,
                                        char *chipset,
                                        size_t chipset_size)
 {
-    snprintf(chipset, chipset_size, "e64%04xap", info->cpid);
+    snprintf(chipset, chipset_size, "e26%04uap", (unsigned int)info->cpid);
     for(size_t i = 0; i < sizeof(edr_devices) / sizeof(edr_devices[0]); i++)
     {
         if(edr_devices[i].cpid == info->cpid &&
