@@ -168,6 +168,9 @@ int main(int argc, char *argv[])
             case 'L':
                 list = true;
                 break;
+            case 'z':
+                no_restore = true;
+                break;
             case 'h':
                 printf("Usage: %s [options] <epsw archive>\n"
                        "  -l, --latest         Select signed firmware (download on demand)\n"
