@@ -20,6 +20,7 @@
  * See LICENSE for the full license terms.
  */
 
+#define _GNU_SOURCE
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdbool.h>
@@ -28,7 +29,20 @@
 #include <string.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <stdarg.h>
 #include "nvram.h"
+
+int nvprintf(const char *fmt,
+             ...)
+{
+    va_list ap;
+    va_start(ap, fmt);
+    char buf[512];
+    int cnt = vsnprintf(buf, sizeof(buf), fmt, ap);
+    fprintf(stderr, "%s: %s\n", program_invocation_short_name, buf);
+    va_end(ap);
+    return cnt;
+}
 
 /* inspired by apples command (WIP) */
 int main(int argc, char *argv[])
@@ -36,13 +50,13 @@ int main(int argc, char *argv[])
     /* has to run as superuser for obvious reasons  */
     if(geteuid() != 0)
     {
-        fprintf(stderr, "not running as super user");
+        nvprintf("not running as super user");
         return 2;
     }
 
     if(argc < 2)
     {
-        fprintf(stderr, "Usage: %s <variable>=[value]\n", argc > 0 ? argv[0] : "nvram");
+        nvprintf("(usage: no arguments specified)");
         return 1;
     }
 
@@ -50,7 +64,7 @@ int main(int argc, char *argv[])
     nvram_t nvram = nvram_open(NVRAM_DEVICE_PATH);
     if(nvram == NULL)
     {
-        fprintf(stderr, "couldn't open nvram device: %s\n", strerror(errno));
+        nvprintf("couldn't open nvram (%s)", strerror(errno));
         return 3;
     }
 
@@ -69,14 +83,14 @@ int main(int argc, char *argv[])
 
     if(!nvram_write_variable(nvram, name, value))
     {
-        fprintf(stderr, "couldn't write variable: %s\n", strerror(errno));
+        nvprintf("couldn't write variable (%s)", strerror(errno));
         nvram_close(nvram);
         return 4;
     }
 
     if(!nvram_sync(nvram))
     {
-        fprintf(stderr, "couldn't synchronize nvram device: %s\n", strerror(errno));
+        nvprintf("couldn't synchronize nvram (%s)", strerror(errno));
         nvram_close(nvram);
         return 4;
     }
@@ -84,7 +98,7 @@ int main(int argc, char *argv[])
 close:
     if(!nvram_close(nvram))
     {
-        fprintf(stderr, "couldn't close nvram device: %s\n", strerror(errno));
+        nvprintf("couldn't close nvram (%s)", strerror(errno));
         return 3;
     }
     return 0;
