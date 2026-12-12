@@ -176,6 +176,7 @@ int main(int argc, char *argv[])
                        "  -d, --download-only  Download only (DFU required)\n"
                        "  -L, --list           List published firmware (DFU required)\n"
                        "  -s, --save-shsh      Save SHSH2 blob\n"
+                       "  -z, --no-restore     Do not restore and leave in recovery mode\n"
                        "  -h, --help           Show this help\n", argv[0]);
                 return 0;
             default:
