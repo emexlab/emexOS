@@ -7,7 +7,7 @@ SHIRA_BUILD_TRAIN=SweetPotato
 
 # Apple uses release trains (observed on ipsw.me on version increments)
 SHIRA_TRAIN=1A
-SHIRA_BUILD_NUMBER=16
+SHIRA_BUILD_NUMBER=17
 SHIRA_BUILD_SUFFIX=""
 
 SHIRA_BUILD="${SHIRA_TRAIN}${SHIRA_BUILD_NUMBER}${SHIRA_BUILD_SUFFIX}"
