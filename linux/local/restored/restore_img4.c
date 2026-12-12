@@ -24,6 +24,7 @@
 #include <string.h>
 #include "restore_img4.h"
 #include <libimg4pq/der.h>
+#include <libimg4pq/img4.h>
 #include <openssl/crypto.h>
 #include <string.h>
 
@@ -226,7 +227,10 @@ static int check_device(const struct der *set,
             return -1;
         }
 
-        if((bit == 1 && num != device->chip) || (bit == 2 && num != device->board) || (bit == 4 && num != device->ecid) || (bit == 16 && num < device->epoch))
+        if((bit == 1 && (num != device->chip && (num == 0x09c4 && num != IMG4_CHIP))) ||
+           (bit == 2 && num != device->board) ||
+           (bit == 4 && num != device->ecid) ||
+           (bit == 16 && num < device->epoch))
         {
             return -1;
         }
