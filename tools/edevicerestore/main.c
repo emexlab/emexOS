@@ -129,7 +129,7 @@ static const char *edr_identify_device(const struct irecv_device_info *info,
 int main(int argc, char *argv[])
 {
     bool save_shsh = false, latest = false, automatic = false;
-    bool download_only = false, list = false;
+    bool download_only = false, list = false, no_restore = false;
     const char *build = NULL, *archive = NULL;
     char downloaded[128];
 
@@ -140,6 +140,7 @@ int main(int argc, char *argv[])
         { "build", required_argument, NULL, 'b' },
         { "download-only", no_argument, NULL, 'd' },
         { "list", no_argument, NULL, 'L' },
+        { "no-restore", no_argument, NULL, 'z' },
         { "help", no_argument, NULL, 'h' },
         { NULL, 0, NULL, 0 }
     };
@@ -183,8 +184,8 @@ int main(int argc, char *argv[])
     }
 
     if((latest && build) || (automatic && !latest) ||
-       (list && (latest || build || download_only || save_shsh)) ||
-       (download_only && !(latest || build)) ||
+       (list && (latest || build || download_only || save_shsh || no_restore)) ||
+       (download_only && (!(latest || build) || no_restore)) ||
        ((latest || build || list) ? argc != optind : argc-optind != 1))
     {
         fprintf(stderr, "Invalid options, use --help\n");
@@ -226,10 +227,10 @@ int main(int argc, char *argv[])
     char chipset[16];
     const char *product = edr_identify_device(info, chipset, sizeof(chipset));
 
-    /* okay guys here it is */
+    /* ladies and gentle man, we got em */
     edr_log(EDR_LOG_SUCCESS, "Found device in DFU mode");
     edr_log(EDR_LOG_INFO, "ECID: %llu", info->ecid);
-    edr_log(EDR_LOG_INFO, "Identified device as %s, %s", chipset, product); /* there is only one anyways ;-; */
+    edr_log(EDR_LOG_INFO, "Identified device as %s, %s", chipset, product);
 
     if(list)
     {
@@ -387,6 +388,16 @@ int main(int argc, char *argv[])
     {
         edr_log(EDR_LOG_ERROR, "couldn't get build-style env: %s", irecv_strerror(err));
         goto fail_close_device;
+    }
+
+    if(no_restore)
+    {
+        edr_log(EDR_LOG_INFO, "Device is now in recovery mode. Leaving as requested.");
+        irecv_close(client);
+        edr_tss_free(&tss);
+        plist_free(manifest);
+        zip_close(epsw);
+        return 0;
     }
 
     /**
