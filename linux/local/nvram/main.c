@@ -32,6 +32,11 @@
 #include <stdarg.h>
 #include "nvram.h"
 
+#define NVRAM_CMD_RET_ERR_UNKNOWN_CMD   1
+#define NVRAM_CMD_RET_ERR_SUPERUSER     2
+#define NVRAM_CMD_RET_ERR_IO            3
+#define NVRAM_CMD_RET_ERR_NO_SUCH_VAR   4
+
 int nvprintf(const char *fmt,
              ...)
 {
@@ -51,7 +56,7 @@ int main(int argc, char *argv[])
     if(geteuid() != 0)
     {
         nvprintf("Not running as super user");
-        return 2;
+        return NVRAM_CMD_RET_ERR_SUPERUSER;
     }
 
     if(argc < 2)
@@ -63,7 +68,7 @@ int main(int argc, char *argv[])
             "\tname       print variable\n"
             "Note that arguments and options are executed in order."
         );
-        return 1;
+        return NVRAM_CMD_RET_ERR_UNKNOWN_CMD;
     }
 
     /* now we open up the device */
@@ -71,7 +76,7 @@ int main(int argc, char *argv[])
     if(nvram == NULL)
     {
         nvprintf("Couldn't open nvram (%s)", strerror(errno));
-        return 3;
+        return NVRAM_CMD_RET_ERR_IO;
     }
 
     char *arg = argv[1];
@@ -82,7 +87,7 @@ int main(int argc, char *argv[])
         if(variable == NULL)
         {
             nvprintf("Error getting variable - '%s': data was not found", variable);
-            return 5;
+            return NVRAM_CMD_RET_ERR_NO_SUCH_VAR;
         }
         printf("%s=%s\n", arg, variable);
         goto close;
@@ -96,21 +101,21 @@ int main(int argc, char *argv[])
     {
         nvprintf("Couldn't write variable (%s)", strerror(errno));
         nvram_close(nvram);
-        return 4;
+        return NVRAM_CMD_RET_ERR_IO;
     }
 
     if(!nvram_sync(nvram))
     {
         nvprintf("Couldn't synchronize nvram (%s)", strerror(errno));
         nvram_close(nvram);
-        return 4;
+        return NVRAM_CMD_RET_ERR_IO;
     }
 
 close:
     if(!nvram_close(nvram))
     {
         nvprintf("Couldn't close nvram (%s)", strerror(errno));
-        return 3;
+        return NVRAM_CMD_RET_ERR_IO;
     }
     return 0;
 }
