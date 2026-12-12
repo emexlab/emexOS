@@ -105,41 +105,48 @@ int main(int argc, char *argv[])
     {
         if(argv[i][0] == '-' && argv[i][1] != '\0')
         {
-            if(argv[i][2] != '\0')
+            for(size_t j = 1; argv[i][j] != '\0'; j++)
             {
-                nvusage("no such option as %s", argv[i]);
-            }
-
-            switch(argv[i][1])
-            {
-                case 'd':
-                    if(++i >= argc)
-                    {
-                        nvusage("missing name");
-                    }
-                    nvram_delete_variable(nvram, argv[i]);
-                    needs_sync = true;
-                    break;
-                case 'r':
-                    if(++i >= argc)
-                    {
-                        nvusage("missing name");
-                    }
-                    if(!nvram_delete_variable(nvram, argv[i]))
-                    {
-                        nvprintf("Error deleting variable - '%s': %s", argv[i], errno == ENOENT ? "data was not found" : strerror(errno));
-                        return NVRAM_CMD_RET_ERR_NO_SUCH_VAR;
-                    }
-                    needs_sync = true;
-                    break;
-                default:
-                    nvusage("no such option as ", argv[i]);
-                    break;
+                char opt = argv[i][j];
+                switch(opt)
+                {
+                    case 'd':
+                        if(argv[i][j + 1] != '\0')
+                        {
+                            nvusage("requires a variable name");
+                        }
+                        if(++i >= argc)
+                        {
+                            nvusage("missing name");
+                        }
+                        nvram_delete_variable(nvram, argv[i]);
+                        needs_sync = true;
+                        goto next_arg;
+                    case 'r':
+                        if(argv[i][j + 1] != '\0')
+                        {
+                            nvusage("requires a variable name");
+                        }
+                        if(++i >= argc)
+                        {
+                            nvusage("missing name");
+                        }
+                        if(!nvram_delete_variable(nvram, argv[i]))
+                        {
+                            nvprintf("Error deleting variable - '%s': %s", argv[i], errno == ENOENT ? "data was not found" : strerror(errno));
+                            nvram_close(nvram);
+                            return NVRAM_CMD_RET_ERR_NO_SUCH_VAR;
+                        }
+                        needs_sync = true;
+                        goto next_arg;
+                    default:
+                        nvusage("no such option as -%c", opt);
+                }
             }
         }
         else
         {
-            char *separator = strchr((char*)argv[i], '=');
+            char *separator = strchr(argv[i], '=');
             if(separator != NULL)
             {
                 *separator = '\0';
@@ -157,16 +164,18 @@ int main(int argc, char *argv[])
             }
             else
             {
-                char *variable = nvram_read_variable(nvram, argv[1]);
+                char *variable = nvram_read_variable(nvram, argv[i]);
                 if(variable == NULL)
                 {
-                    nvprintf("Error getting variable - '%s': data was not found", variable);
+                    nvprintf("Error getting variable - '%s': data was not found", argv[i]);
+                    nvram_close(nvram);
                     return NVRAM_CMD_RET_ERR_NO_SUCH_VAR;
                 }
-                printf("%s\t%s\n", argv[1], variable);
-                goto close;
+                printf("%s\t%s\n", argv[i], variable);
+                free(variable);
             }
         }
+        next_arg:;
     }
 
     if(needs_sync && !nvram_sync(nvram))
@@ -176,11 +185,11 @@ int main(int argc, char *argv[])
         return NVRAM_CMD_RET_ERR_IO;
     }
 
-close:
     if(!nvram_close(nvram))
     {
         nvprintf("Couldn't close nvram (%s)", strerror(errno));
         return NVRAM_CMD_RET_ERR_IO;
     }
+
     return 0;
 }
