@@ -103,44 +103,6 @@ asmlinkage void __init setup_boot_info(struct e64_boot_info *info)
 #endif /* CONFIG_BLK_DEV_INITRD */
 }
 
-static void __init emex64_efi_reserve(void)
-{
-    struct emex64_board *b = &emex64_board;
-    unsigned long off, reserved = 0;
-    if(!b->efi_mmap || !b->efi_mmap_desc_size || b->efi_mmap_desc_size < sizeof(struct emex64_efi_desc))
-    {
-        return;
-    }
-    if(b->efi_mmap + b->efi_mmap_size > EARLY_MAP)
-    {
-        pr_warn("emex64: the UEFI memory map lies beyond the early map, ignored\n");
-        return;
-    }
-    memblock_reserve(b->efi_mmap, b->efi_mmap_size);
-    for(off = 0; off + sizeof(struct emex64_efi_desc) <= b->efi_mmap_size; off += b->efi_mmap_desc_size)
-    {
-        const struct emex64_efi_desc *d = __va(b->efi_mmap + off);
-        switch(d->type)
-        {
-            case 1:
-            case 2:
-            case 3:
-            case 4:
-            case 7:
-                break;
-            default:
-                if(d->phys < b->memory_size)
-                {
-                    memblock_reserve(d->phys, min_t(u64, d->pages << 12, b->memory_size - d->phys));
-                    reserved += d->pages << 12;
-                }
-                break;
-        }
-    }
-
-    pr_info("emex64: UEFI keeps %lu KiB, system table at 0x%lx\n", reserved >> 10, b->efi_system_table);
-}
-
 static void early_uart_write(struct console *con, const char *s, unsigned int n)
 {
     for(; n; n--, s++)
@@ -155,20 +117,15 @@ static void early_uart_write(struct console *con, const char *s, unsigned int n)
     }
 }
 
-static struct console early_uart_console = {
+struct console early_uart_console = {
     .name    = "early",
     .write    = early_uart_write,
-    .flags    = CON_PRINTBUFFER | CON_BOOT,
-    .index    = -1,
+    .flags    = CON_PRINTBUFFER | CON_ENABLED,
+    .index    = 0,
 };
 
 bool emex64_boot_console_used;
 bool emex64_display;
-void __init emex64_early_console(void)
-{
-    emex64_boot_console_used = true;
-    register_console(&early_uart_console);
-}
 
 static void __init emex64_initrd_reserve(void)
 {
@@ -1861,10 +1818,6 @@ void __init setup_arch(char **cmdline_p)
     if(memblock_reserve(0, max_t(phys_addr_t, PAGE_SIZE, b->firmware_end)) || memblock_reserve(__pa_symbol(_text), kernel_end - __pa_symbol(_text)))
     {
         panic("emex64: cannot reserve boot memory");
-    }
-    if(b->efi_mmap)
-    {
-        emex64_efi_reserve();
     }
     else if(b->fb_base && b->fb_base < b->memory_size)
     {

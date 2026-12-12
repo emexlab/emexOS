@@ -294,3 +294,27 @@ diff --git a/fs/d_path.c b/fs/d_path.c
 +		parent = READ_ONCE(dentry->d_parent);
  
  		if (dentry == mnt->mnt.mnt_root) {
+diff --git a/kernel/printk/printk.c b/kernel/printk/printk.c
+--- a/kernel/printk/printk.c
++++ b/kernel/printk/printk.c
+@@ -3064,6 +3064,8 @@
+ 	*handover = false;
+
+-	if (!printk_get_next_message(&pmsg, con->seq, is_extended, true))
++	if (!printk_get_next_message(&pmsg, con->seq, is_extended,
++				     strcmp(con->name, "early") != 0 &&
++				     strcmp(con->name, "ttyS") != 0))
+ 		return false;
+
+ 	con->dropped += pmsg.dropped;
+diff --git a/kernel/printk/nbcon.c b/kernel/printk/nbcon.c
+--- a/kernel/printk/nbcon.c
++++ b/kernel/printk/nbcon.c
+@@ -1014,3 +1014,6 @@
+-	ctxt->backlog = printk_get_next_message(&pmsg, ctxt->seq, is_extended, true);
++	ctxt->backlog = printk_get_next_message(&pmsg, ctxt->seq,
++						is_extended,
++						strcmp(con->name, "early") != 0 &&
++						strcmp(con->name, "ttyS") != 0);
+ 	if (!ctxt->backlog)
+ 		return nbcon_context_exit_unsafe(ctxt);

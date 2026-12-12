@@ -6,6 +6,7 @@
 #include <linux/mm.h>
 #include <linux/pgtable.h>
 #include <linux/sizes.h>
+#include <linux/console.h>
 #include <asm/mmu_context.h>
 #include <asm/pgalloc.h>
 #include <asm/emex64.h>
@@ -124,6 +125,9 @@ void __init paging_init(void)
 
 	max_zone_pfns[ZONE_NORMAL] = max_low_pfn;
 	free_area_init(max_zone_pfns);
+
+	extern struct console early_uart_console;
+	register_console(&early_uart_console);
 }
 
 static void set_linear_prot(unsigned long start, unsigned long end, pgprot_t prot)
